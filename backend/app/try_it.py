@@ -1,7 +1,8 @@
 import time
 from sqlmodel import SQLModel, Session, create_engine
 from handler import persona
-from handler.models import Operation, Bait
+from handler.bait import create_bait
+from handler.models import Operation
 
 engine = create_engine("sqlite://")
 SQLModel.metadata.create_all(engine)
@@ -15,8 +16,8 @@ SCAMS = [
 with Session(engine) as s:
     op = Operation(mode="copilot")
     s.add(op); s.commit(); s.refresh(op)
-    s.add(Bait(op_id=op.id, kind="account", label="bank account number", value="87654321"))
-    s.commit()
+    create_bait(s, op)          # new: fake persona, card, account and canary link
+
     for msg in SCAMS:
         t0 = time.time()
         r = persona.next_turn(s, op, msg)
