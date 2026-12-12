@@ -1,10 +1,10 @@
-# Run from the folder containing handler/. Uses a fake LLM and an in-memory DB.
+# Run from backend/:  python -m app.handler.test_routes
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from sqlmodel import SQLModel, Session, create_engine
 from sqlmodel.pool import StaticPool
-from handler import persona
-from handler.routes import make_router
+from app.handler import persona
+from app.handler.routes import make_router
 
 engine = create_engine("sqlite://", connect_args={"check_same_thread": False}, poolclass=StaticPool)
 SQLModel.metadata.create_all(engine)
