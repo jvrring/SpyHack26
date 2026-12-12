@@ -36,7 +36,9 @@ export type Verdict = {
   analysis?: Analysis;
 };
 
-// ---- Operations (TBD: shapes not yet agreed) ----
+// ---- Operations ----
+
+export type OpMode = 'copilot' | 'email';
 
 export type OpMessage = {
   id: string;
@@ -45,50 +47,92 @@ export type OpMessage = {
   at: string;
 };
 
-export type Bait = {
-  id: string;
-  kind: 'card' | 'bank' | 'canary_link' | 'identity';
-  label: string;
-  value: string;
-  triggered: boolean;
-};
-
-/** Admiralty code: reliability A–F × credibility 1–6 */
-export type AdmiraltyGrade = `${'A' | 'B' | 'C' | 'D' | 'E' | 'F'}${1 | 2 | 3 | 4 | 5 | 6}`;
-
-export type Intel = {
-  id: string;
-  kind: 'account' | 'sort_code' | 'url' | 'phone' | 'wallet' | 'email' | 'phrase' | 'canary_hit';
-  value: string;
-  grade: AdmiraltyGrade;
-  at: string;
-};
-
+/** grade = Admiralty code, reliability A–F + credibility 1–6, e.g. "B2" */
+export type Intel = { id: string; kind: string; value: string; grade: string; at: string };
+export type Bait = { id: string; kind: string; label: string; value: string; triggered: boolean };
 export type Operation = {
   id: string;
   codename: string;
   status: 'active' | 'ended';
-  mode: 'email' | 'copilot';
+  mode: OpMode;
   started_at: string;
+  turns: number;
+  dossier_id: string | null;
+  canary_hits: number;
   messages: OpMessage[];
   bait: Bait[];
   intel: Intel[];
 };
 
-// ---- Board (TBD) ----
+/** POST /ops */
+export type StartOpResult = {
+  op_id: string;
+  status: string;
+  mode: OpMode;
+  first_reply: string;
+  used_fallback: boolean;
+  email_sent: boolean;
+  email_error: string | null;
+};
+/** POST /ops/{id}/copilot */
+export type CopilotResult = {
+  suggested_reply: string;
+  intel: unknown[];
+  stop: boolean;
+  stop_reason: string | null;
+  used_fallback: boolean;
+};
+/** POST /ops/{id}/end */
+export type EndOpResult = { dossier_id: string; board: unknown };
 
-export type Campaign = {
-  id: string;
+// ---- Dossier ----
+
+export type DossierIntel = {
+  kind: string;
+  display: string;
+  count: number;
+  source: string;
+  reliability: string;
+  credibility: string;
+  grade_label: string;
+  board_reports: number;
+};
+/** GET /dossier/{id} */
+export type Dossier = {
+  dossier_id: string;
+  op_id: string;
+  claimed_identity: string | null;
+  mode: OpMode;
+  turns: number;
+  time_wasted_seconds: number;
+  summary: string;
+  wanted: string[];
+  tactics: string[];
+  canary_hits: number;
+  started_at: string;
+  ended_at: string;
+  intel: DossierIntel[];
+  timeline: { ts: string; role: string; text: string }[];
+};
+
+// ---- Board ----
+
+export type BoardCampaign = {
+  id: number;
   name: string;
   reports: number;
-  linked_accounts: number;
-  last_seen: string;
-  trend: 'up' | 'down' | 'flat';
+  report_count: number;
+  indicator_count: number;
+  top_indicators: { kind: string; value: string; report_count: number }[];
+  last_seen: string | null;
+  live: boolean;
 };
-
-export type FeedItem = {
-  id: string;
-  campaign: string;
-  summary: string;
-  at: string;
+export type BoardRecent = { id: number; campaign: string; indicator: string; reported_at: string };
+/** GET /board */
+export type Board = {
+  campaigns: BoardCampaign[];
+  recent: BoardRecent[];
+  totals: { campaigns: number; reports: number; indicators: number };
 };
+/** GET /board/search?q= */
+export type BoardMatch = { campaign: string; indicator: string; report_count: number; [k: string]: unknown };

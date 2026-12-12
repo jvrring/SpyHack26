@@ -13,6 +13,8 @@ type Store = {
   contactsError: string | null;
   reloadContacts: () => Promise<boolean>;
   addVerdict: (v: Verdict) => void;
+  currentOpId: string | null;
+  setCurrentOpId: (id: string | null) => void;
 };
 
 const StoreContext = createContext<Store | null>(null);
