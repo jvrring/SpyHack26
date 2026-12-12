@@ -59,11 +59,17 @@ class Claims(BaseModel):
     tactics: list[str]
 
 
+NOT_A_NAME = {"my", "me", "a", "an", "the", "our", "his", "her", "their", "not", "just", "urgent", "important"}
+
+
 def rules(text):
     claim = re.search(r"\b(?:this is|my name is|it['’]s your)\s+(?:your\s+)?([\w'-]+)", text, re.I)
     if not claim:
         claim = re.search(r"\b(?i:it['’]s)\s+([A-Z][\w'-]*)\b", text)
     identity = claim[1] if claim else None
+    # "this is my new number" names no one: don't let a filler word block the Hi Mum rule below.
+    if identity and identity.casefold() in NOT_A_NAME:
+        identity = None
     if not identity and re.search(r"\b(?:hi|hey|hello)\s+(?:mum|mom|dad)\b", text, re.I):
         identity = "child"
     request_type = "payment" if re.search(PAYMENT, text, re.I) else "unknown"

@@ -49,6 +49,7 @@ export default function RootLayout() {
           <Stack.Screen name="(tabs)" />
           <Stack.Screen name="pair" options={{ presentation: 'modal' }} />
           <Stack.Screen name="bonafides" options={{ presentation: 'modal' }} />
+          <Stack.Screen name="dossier/[id]" options={{ presentation: 'modal' }} />
         </Stack>
       </ThemeProvider>
     </StoreProvider>
