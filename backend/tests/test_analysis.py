@@ -74,6 +74,16 @@ class AnalysisTests(unittest.TestCase):
         contacts.append({"name": "Eve", "role": "daughter"})
         self.assertIsNone(self.analyse(text, contacts)["matched_contact"])
 
+    def test_this_is_my_new_number_is_family_impersonation(self):
+        text = ("Hi Mum, I've lost my phone so this is my new number. "
+                "Can you send £200 to account number 63032239 today?")
+        contacts = [{"name": "Sam", "role": "Son"}]
+        result = self.analyse(text, contacts)
+        self.assertEqual(result["claimed_identity"], "child")
+        self.assertEqual(result["matched_contact"], contacts[0])
+        # A real name after "this is" still counts as the claim.
+        self.assertEqual(self.analyse("Hi, this is Sam, send £50 now", contacts)["claimed_identity"], "Sam")
+
     def test_role_alias_typo_and_ambiguity(self):
         contacts = [{"name": "Ava", "role": "Manager"}]
         for claim in ("boss", "managr"):
