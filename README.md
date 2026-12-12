@@ -154,8 +154,8 @@ From `backend/` with the virtual environment active, run `python -m unittest dis
 ## 🔐 Security notes (honest limitations)
 
 - Pairing secrets live only in each device's secure storage. Signing, checking and bona fides all happen on the device.
-- Short codes are truncated HMACs (about 64 bits). An attacker can't check guesses offline, so each forged message is a single blind guess.
-- Message text is sent to the backend for LLM analysis. Production would offer on-device models or an opt-out.
+- Ink carries a 32-bit UTC minute and a 64-bit HMAC tag. The 10-character Base32 fallback fits only 50 bits: 12 minute bits and a weaker 38-bit tag. Verification reconstructs the nearest minute modulo 4096 and authenticates the full minute. Both formats accept ±24 hours, so a genuine message can be replayed within that window. Verify sensitive requests separately.
+- Manual Check sends unverified text and contact names/roles to `/analyse` when configured. Valid messages and Android notification checks stay local. Notification checks only flag simple English identity claims, not every impersonation.
 - Group chats need public-key signatures (longer codes). Not covered in this version.
 - **iOS** doesn't let any app read iMessage or SMS, so iOS users share or paste messages. **Android** can check automatically via notification access.
 - The double agent only engages with inbound scammers and never takes offensive action.
