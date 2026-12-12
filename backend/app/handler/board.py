@@ -21,7 +21,8 @@ Station Chief:
     app.include_router(make_board_router(get_session))   # GET /board, GET /board/search
     board_matches(session, text)                          # for /analyse's board_matches[]
 
-Seed / reset:  python -m handler.board --reset   (run from backend/app, uses DATABASE_URL)
+Seed / reset:  cd backend && python -m app.handler.board --reset
+               (run from backend/ so it writes the same tradecraft.sqlite3 that main.py uses)
 """
 import math
 import os
@@ -439,7 +440,7 @@ if __name__ == "__main__":
     p = argparse.ArgumentParser(description="Seed the Threat Board")
     p.add_argument("--reset", action="store_true", help="delete campaigns/reports/indicators first")
     p.add_argument("--reports", type=int, default=200)
-    p.add_argument("--db", default=os.getenv("DATABASE_URL", "sqlite:///tradecraft.db"))
+    p.add_argument("--db", default=os.getenv("DATABASE_URL", "sqlite:///./tradecraft.sqlite3"))  # same as main.py
     args = p.parse_args()
     engine = create_engine(args.db)
     SQLModel.metadata.create_all(engine)
