@@ -1,7 +1,8 @@
+import { CameraView, useCameraPermissions } from 'expo-camera';
 import * as Clipboard from 'expo-clipboard';
 import * as Haptics from 'expo-haptics';
 import { router } from 'expo-router';
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { StyleSheet, View } from 'react-native';
 import QRCode from 'react-native-qrcode-svg';
 
@@ -25,10 +26,15 @@ export default function PairScreen() {
   const [busy, setBusy] = useState(false);
   const [copied, setCopied] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [permission, requestPermission] = useCameraPermissions();
+  const [scanPaused, setScanPaused] = useState(false);
+  const scanLock = useRef(false);
 
   function switchMode(next: 'show' | 'paste') {
     if (busy || next === mode) return;
     setError(null);
+    setScanPaused(false);
+    scanLock.current = false;
     setMode(next);
   }
 
@@ -59,11 +65,24 @@ export default function PairScreen() {
     }
   }
 
-  async function complete() {
+  function scanned({ data }: { data: string }) {
+    if (scanLock.current) return;
+    scanLock.current = true;
+    setScanPaused(true);
+    void complete(data);
+  }
+
+  function scanAgain() {
+    setError(null);
+    setScanPaused(false);
+    scanLock.current = false;
+  }
+
+  async function complete(code: string) {
     setBusy(true);
     setError(null);
     try {
-      await completePairing(theirCode.trim());
+      await completePairing(code.trim());
       if (!await reloadContacts()) {
         setError('Contact saved, but the vault could not be reloaded. Retry on Station.');
         return;
@@ -81,7 +100,7 @@ export default function PairScreen() {
     <Screen title="BRUSH PASS" code="FILE 01 // PAIR A CONTACT" modal>
       <View style={styles.tabs}>
         <Chip label="My code" selected={mode === 'show'} onPress={() => switchMode('show')} />
-        <Chip label="Their code" selected={mode === 'paste'} onPress={() => switchMode('paste')} />
+        <Chip label="Scan theirs" selected={mode === 'paste'} onPress={() => switchMode('paste')} />
       </View>
 
       {mode === 'show' ? (
@@ -117,13 +136,38 @@ export default function PairScreen() {
               <View style={styles.qr}>
                 <QRCode value={payload} size={220} color={Colors.bg} backgroundColor={Colors.text} quietZone={8} />
               </View>
-              <T variant="small">Exchange codes in person. Each of you must paste the other person’s code under Their code.</T>
+              <T variant="small">Exchange codes in person. Each of you scans the other person’s code under Scan theirs, or pastes it.</T>
               <Button title={copied ? 'Copied' : 'Copy code'} variant="ghost" onPress={copyCode} />
             </>
           )}
         </Panel>
       ) : (
-        <Panel label="Paste their code">
+        <Panel label="Scan their code">
+          {permission?.granted ? (
+            <>
+              <View style={styles.camera}>
+                <CameraView
+                  style={StyleSheet.absoluteFill}
+                  facing="back"
+                  barcodeScannerSettings={{ barcodeTypes: ['qr'] }}
+                  onBarcodeScanned={scanPaused ? undefined : scanned}
+                />
+              </View>
+              {scanPaused && !busy && <Button title="Scan again" variant="ghost" onPress={scanAgain} />}
+            </>
+          ) : (
+            <>
+              <T variant="small">
+                {permission && !permission.canAskAgain
+                  ? 'Camera access is off. Enable it in Settings, or paste their code below.'
+                  : 'Allow the camera to scan their QR code, or paste their code below.'}
+              </T>
+              {(!permission || permission.canAskAgain) && (
+                <Button title="Allow camera" variant="ghost" onPress={requestPermission} disabled={!permission} />
+              )}
+            </>
+          )}
+          <T variant="small">…or paste their pairing code</T>
           <Input
             multiline
             value={theirCode}
@@ -133,7 +177,7 @@ export default function PairScreen() {
             autoCapitalize="none"
             autoCorrect={false}
           />
-          <Button title="Complete pairing" onPress={complete} loading={busy} disabled={!theirCode.trim()} />
+          <Button title="Complete pairing" onPress={() => complete(theirCode)} loading={busy} disabled={!theirCode.trim()} />
         </Panel>
       )}
 
@@ -153,5 +197,6 @@ const styles = StyleSheet.create({
     padding: Spacing.two,
     backgroundColor: Colors.text,
   },
+  camera: { aspectRatio: 1, overflow: 'hidden', borderWidth: 1, borderColor: Colors.borderStrong },
   error: { borderColor: Colors.impostor },
 });
