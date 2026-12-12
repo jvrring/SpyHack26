@@ -1,0 +1,14 @@
+{
+  "expo": {
+    "name": "Tradecraft",
+    "slug": "tradecraft",
+    "scheme": "tradecraft",
+    "android": { "package": "dev.tradecraft.app" },
+    "ios": { "bundleIdentifier": "dev.tradecraft.app" },
+    "plugins": [
+      "expo-router", "expo-secure-store", "expo-notifications", "./plugins/notification-listener",
+      ["expo-camera", { "recordAudioAndroid": false, "microphonePermission": false }],
+      ["expo-share-intent", { "androidIntentFilters": ["text/*"], "disableIOS": true }]
+    ]
+  }
+}

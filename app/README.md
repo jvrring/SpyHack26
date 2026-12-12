@@ -1,0 +1,10 @@
+# P1 mobile handoff
+
+Run `npm ci`, `npm test`, `npm run typecheck`, then `npm start` here. Set `EXPO_PUBLIC_API_URL` to your trusted HTTPS backend before starting for unverified manual checks. Without it, Check uses the same local claim rules as notifications and reports unmatched messages as unverified, not clear. No backend is included.
+
+1. On two phones, open Pair. Enter your own name and role, show your QR and scan the other phone’s QR in person. Both sides must scan. Do not accept a QR forwarded by a stranger.
+2. Choose the recipient in Sign, write a message and copy it with ink. Send through iMessage, WhatsApp, SMS and Gmail separately. On the other phone, copy the received text into Check. Expect VERIFIED, then edit one letter and check that verification fails. Repeat with the visible code where ink is stripped. Channel survival has not been verified on devices.
+3. Choose each other in Call. Compare challenge and response in the same UTC hour. There are just 100 possible responses; treat this as a demo, not strong authentication.
+4. With the Android SDK and a connected phone, run `npx expo prebuild -p android` and `npm run android`. Share plain text to Tradecraft and check that it is prefilled without submission. In Check, open Notification settings, grant alerts and enable Tradecraft’s notification access. Send an unsigned “This is Jo” from WhatsApp or the default SMS app with Jo paired. Expect a generic alert; signed text should not alert. Revoke access to stop. Android can truncate previews or restrict background tasks. These native features are unavailable in Expo Go.
+
+`lib/tradecraft.ts` exports the pure pairing and message functions. `lib/vault.ts` wraps pairing for Expo with `createPairingPayload(name, role)`, `completePairing(qr)` and `listContacts()`. Pass the contacts to `checkMessage(text, contacts)`; `null` as the third argument selects local-only heuristics. Treat contact objects and VERIFIED results as secret-bearing: never log or upload them. The same secret is held by both peers, so either can create a valid message. Verification covers normalized text, not exact bytes.
