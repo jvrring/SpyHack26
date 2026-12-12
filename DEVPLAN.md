@@ -10,10 +10,10 @@
 
 | Person | Codename | Owns |
 |---|---|---|
-| **P1** | **Q** (Crypto & Native) | TypeScript crypto library (ink, codes, verify, bona fides), QR pairing, then the native Android track (share intent, auto-check, sound pairing stretch) |
-| **P2** | **Station Chief** (Backend & Analysis) | FastAPI, database, `/analyse` LLM verdicts, URL checks, board endpoints, deployment |
-| **P3** | **Handler** (Double Agent & Intel) | AI persona, email operation loop, copilot, canary tokens, intel extraction, dossiers, board data + seeding |
-| **P4** | **Cover Story** (App UI & Pitch) | All Expo screens, Cold War theme, navigation, connecting to the API, demo script, slides, video |
+| **Jarad** | **Q** (Crypto & Native) | TypeScript crypto library (ink, codes, verify, bona fides), QR pairing, then the native Android track (share intent, auto-check, sound pairing stretch) |
+| **Charles** | **Station Chief** (Backend & Analysis) | FastAPI, database, `/analyse` LLM verdicts, URL checks, board endpoints, deployment |
+| **Zhang** | **Handler** (Double Agent & Intel) | AI persona, email operation loop, copilot, canary tokens, intel extraction, dossiers, board data + seeding |
+| **Ghiles** | **Cover Story** (App UI & Pitch) | All Expo screens, Cold War theme, navigation, connecting to the API, demo script, slides, video |
 
 ---
 
