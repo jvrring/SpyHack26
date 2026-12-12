@@ -7,14 +7,12 @@ const analysis = (extra: Record<string, unknown>) =>
   ({ status: 'IMPOSTOR', analysis: { risk_score: 90, explanation: 'why', ...extra } }) as unknown as CheckResult;
 
 test('VERIFIED maps the signer to an app Contact without the secret', () => {
-  const v = toVerdict({ status: 'VERIFIED', mode: 'ink', signer: { name: 'Jo', role: 'Son', secret: 'ab'.repeat(32) } }, text);
+  const v = toVerdict({ status: 'VERIFIED', mode: 'ink', signer: { name: 'Jo', role: 'Son', secret: 'ab'.repeat(32) } } as unknown as CheckResult, text);
   assert.equal(v.kind, 'verified');
   assert.equal(v.text, text);
   assert.equal(v.analysis, undefined);
-  assert.equal(v.signer?.id, 'Jo|Son');
   assert.equal(v.signer?.name, 'Jo');
   assert.equal(v.signer?.role, 'Son');
-  assert.ok(!Number.isNaN(Date.parse(v.signer!.pairedAt)));
   assert.equal('secret' in v.signer!, false);
 });
 

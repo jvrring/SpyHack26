@@ -29,8 +29,7 @@ Tradecraft does both:
 
 ### 🤝 Brush pass: pairing contacts
 - Pair in person: each phone generates an **X25519 key pair**. The phones swap public keys and derive a shared secret (ECDH).
-- **QR pairing:** scan each other's screens, and it's done in seconds.
-- **Sound pairing (stretch goal):** the same handshake transmitted over **near-ultrasonic audio**. Hold the phones together and they chirp.
+- Pair in person: each phone shows its pairing code as a QR code with a Copy button. Paste the other person's code to finish. Both phones derive the same secret.
 - Secrets are stored in the device's secure storage (Keychain / Keystore) and **never leave the phone**.
 
 ### ✒️ Invisible ink: signed messages
@@ -42,8 +41,6 @@ Tradecraft does both:
 
 ### 📨 Intercept: checking a message
 - **Paste to check** in the app (iOS + Android).
-- **Share sheet:** long-press a message in iMessage, WhatsApp or SMS → Share → Tradecraft.
-- **Automatic checks on Android:** with notification access, incoming messages are checked as they arrive, and impostors trigger an alert.
 
 ### 🧠 Assessment: the verdict engine
 Three layers, in order:
@@ -94,14 +91,14 @@ Three layers, in order:
 
 ```
  iMessage / WhatsApp / SMS / Email
-        │ share · paste · (Android) notification listener
+        │ paste
         ▼
  ┌─────────────────────────────────┐
  │ Tradecraft app (Expo / RN)      │
  │ - Keys + secrets (SecureStore)  │
  │ - Sign / verify (on device)     │
  │ - Bona fides (on device)        │
- │ - Pairing (QR · sound stretch)  │
+ │ - Pairing (QR code · copy/paste)│
  │ - Verdict · Ops · Dossier ·     │
  │   War Room screens              │
  └──────────────┬──────────────────┘
@@ -117,7 +114,7 @@ Three layers, in order:
 ```
 
 **Tech stack:**
-- **App:** Expo (React Native, TypeScript) · Expo Router · `@noble/hashes` + `@noble/curves` (crypto) · `expo-secure-store` · `expo-clipboard` · `expo-camera` (QR) · `expo-share-intent` + an Android notification-listener module (development build)
+- **App:** Expo (React Native, TypeScript) · Expo Router · `@noble/hashes` + `@noble/curves` (crypto) · `expo-secure-store` · `expo-clipboard` · `react-native-qrcode-svg`
 - **Backend:** Python 3.11 · FastAPI · SQLModel/SQLite · LLM API · IMAP/SMTP
 
 ## 🚀 Getting started
@@ -145,6 +142,8 @@ npm install
 npx expo start
 ```
 
+Demo tip: when creating your pairing code, enter your role as Son, Daughter or Child, so the 'Hi Mum, new number' scam is matched to you.
+
 For **Turn them**, send `mode` and `transcript` to `POST /ops`. The analysis ID is optional. Use the returned `op_id` to load `GET /ops/{id}`. Copilot works without mailbox credentials. See [the running guide](RUNNING.md) for setup.
 
 From `backend/` with the virtual environment active, run `python -m unittest discover -s tests` to check verdicts, board search and the operation lifecycle against a temporary database.
@@ -155,13 +154,16 @@ From `backend/` with the virtual environment active, run `python -m unittest dis
 - Ink carries a 32-bit UTC minute and a 64-bit HMAC tag. The 10-character Base32 fallback fits only 50 bits: 12 minute bits and a weaker 38-bit tag. Verification reconstructs the nearest minute modulo 4096 and authenticates the full minute. Both formats accept ±24 hours, so a genuine message can be replayed within that window. Verify sensitive requests separately.
 - Manual Check sends unverified text and contact names/roles to `/analyse` when configured. Valid messages and Android notification checks stay local. Notification checks only flag simple English identity claims, not every impersonation.
 - Group chats need public-key signatures (longer codes). Not covered in this version.
-- **iOS** doesn't let any app read iMessage or SMS, so iOS users share or paste messages. **Android** can check automatically via notification access.
+- Users paste messages into Tradecraft. No app can read iMessage or SMS on iOS. Android auto-checking is on the roadmap.
 - The double agent only engages with inbound scammers and never takes offensive action.
 
 ## 🗺️ Roadmap
 - iOS keyboard extension: sign as you type, in any app
 - iOS share extension (development build)
 - Sound pairing on both platforms
+- Share sheet: Share → Tradecraft from any messaging app
+- Android notification access: check incoming messages automatically
+- Camera QR scanning
 - Organisation signing: banks and employers sign outgoing messages so customers can verify them without pairing
 - On-device LLM analysis
 

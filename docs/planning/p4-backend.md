@@ -40,4 +40,4 @@ Use `result.explanation` for **Why?** The sample above should give `matched_cont
 
 ## 3. Wire “Turn them” after Check works
 
-Send the original message as `transcript` and `mode: "copilot"` to `POST /ops`. The backend accepts requests without `analysis_id`. Use the returned `op_id` to open the Ops screen and load `GET /ops/{op_id}`. See [the API appendix](../NEWTASKS.md) for the response fields.
+Send the original message as `transcript` and `mode: "copilot"` to `POST /ops`. The backend accepts requests without `analysis_id`. Use the returned `op_id` to open the Ops screen and load `GET /ops/{op_id}`. See [the API appendix](NEWTASKS.md) for the response fields.

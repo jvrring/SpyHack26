@@ -35,6 +35,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   const [contacts, setContacts] = useState<Contact[]>([]);
   const [verdicts, setVerdicts] = useState<Verdict[]>([]);
   const [contactsError, setContactsError] = useState<string | null>(null);
+  const [currentOpId, setCurrentOpId] = useState<string | null>(null);
 
   const reloadContacts = useCallback(() => listContacts().then(
     (stored) => {
@@ -58,6 +59,8 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     contactsError,
     reloadContacts,
     addVerdict: (v) => setVerdicts((prev) => [publicVerdict(v), ...prev].slice(0, 20)),
+    currentOpId,
+    setCurrentOpId,
   };
 
   return <StoreContext.Provider value={value}>{children}</StoreContext.Provider>;

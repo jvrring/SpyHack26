@@ -38,7 +38,7 @@ export function toVerdict(r: CheckResult, text: string): Verdict {
 
   if (r.status === 'VERIFIED') {
     const { name, role } = r.signer;
-    return { ...base, kind: 'verified', signer: { id: `${name}|${role}`, name, role, pairedAt: new Date().toISOString() } };
+    return { ...base, kind: 'verified', signer: { name, role } };
   }
 
   if (r.status === 'UNCHECKED') {
