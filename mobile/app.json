@@ -8,9 +8,11 @@
     "scheme": "tradecraft",
     "userInterfaceStyle": "dark",
     "ios": {
+      "bundleIdentifier": "dev.tradecraft.app",
       "icon": "./assets/expo.icon"
     },
     "android": {
+      "package": "dev.tradecraft.app",
       "adaptiveIcon": {
         "backgroundColor": "#0a0a0a",
         "foregroundImage": "./assets/images/android-icon-foreground.png",
@@ -34,6 +36,15 @@
         }
       ],
       "expo-secure-store",
+      "expo-notifications",
+      "./plugins/notification-listener",
+      [
+        "expo-share-intent",
+        {
+          "androidIntentFilters": ["text/*"],
+          "disableIOS": true
+        }
+      ],
       [
         "expo-camera",
         {

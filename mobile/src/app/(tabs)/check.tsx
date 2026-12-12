@@ -1,8 +1,9 @@
+import { isRunningInExpoGo } from 'expo';
 import * as Clipboard from 'expo-clipboard';
 import * as Haptics from 'expo-haptics';
 import { router } from 'expo-router';
-import { useState } from 'react';
-import { StyleSheet, View } from 'react-native';
+import { useCallback, useState } from 'react';
+import { Platform, StyleSheet, View } from 'react-native';
 
 import { Screen } from '@/components/screen';
 import { Button, Chip, Input, Panel, T } from '@/components/ui';
@@ -12,10 +13,13 @@ import { startOp } from '@/lib/api';
 import { useStore } from '@/lib/store';
 import { checkMessage } from '@/lib/tradecraft';
 import type { OpMode, Verdict, VerdictKind } from '@/lib/types';
+import { useSharedMessage } from '@/lib/useSharedMessage';
 import { toVerdict } from '@/lib/verdict';
 
 /** Flip to true once Zhang confirms the email agent works end to end. */
 const EMAIL_ENABLED = false;
+
+const NATIVE_ANDROID = Platform.OS === 'android' && !isRunningInExpoGo();
 
 const HAPTIC: Record<VerdictKind, Haptics.NotificationFeedbackType> = {
   verified: Haptics.NotificationFeedbackType.Success,
@@ -40,6 +44,24 @@ export default function CheckScreen() {
   const [turning, setTurning] = useState(false);
   const [turnError, setTurnError] = useState<string | null>(null);
   const [emailError, setEmailError] = useState<string | null>(null);
+  const [alertsError, setAlertsError] = useState<string | null>(null);
+
+  useSharedMessage(useCallback((shared: string) => {
+    setText(shared);
+    setVerdict(null);
+    setCheckError(null);
+    setTurnError(null);
+    setEmailError(null);
+  }, []));
+
+  async function openAlertSettings() {
+    setAlertsError(null);
+    try {
+      await (await import('@/lib/alerts')).configureAlerts();
+    } catch (e) {
+      setAlertsError(errorText(e));
+    }
+  }
 
   function reset() {
     setVerdict(null);
@@ -186,6 +208,17 @@ export default function CheckScreen() {
           <T variant="small" color={Colors.text}>
             {turnError}
           </T>
+        </Panel>
+      )}
+
+      {NATIVE_ANDROID && (
+        <Panel label="Auto-check">
+          <T variant="small">
+            Optional: grant notification access to check WhatsApp and SMS identity claims locally. Revoke access in
+            Android settings to stop.
+          </T>
+          <Button title="Notification settings" variant="ghost" onPress={openAlertSettings} />
+          {alertsError && <T variant="small" color={Colors.impostor}>{alertsError}</T>}
         </Panel>
       )}
     </Screen>
