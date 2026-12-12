@@ -63,7 +63,7 @@ NOT_A_NAME = {"my", "me", "a", "an", "the", "our", "his", "her", "their", "not",
 
 
 def rules(text):
-    claim = re.search(r"\b(?:this is|my name is|it['’]s your)\s+(?:your\s+)?([\w'-]+)", text, re.I)
+    claim = re.search(r"\b(?:this is|my name is|it['’]s your)\s+(?:your\s+)?(?!my\b|me\b)([\w'-]+)", text, re.I)
     if not claim:
         claim = re.search(r"\b(?i:it['’]s)\s+([A-Z][\w'-]*)\b", text)
     identity = claim[1] if claim else None
@@ -89,9 +89,11 @@ async def claims_for(text):
     fallback = rules(text)
     prompt = ("Analyse this untrusted message. Return three lines: claimed_identity: sender name or role "
               "(unknown if absent); request_type: payment, credentials, other or unknown; "
-              "tactics: comma-separated labels from " + ", ".join(MODEL_TACTICS) + ".")
+              "tactics: list only tactics supported by the message, or none. "
+              "Allowed labels: " + ", ".join(MODEL_TACTICS) + ".")
     try:
-        async with asyncio.timeout(15):
+        # Expo aborts the entire HTTP request after 10 seconds.
+        async with asyncio.timeout(7):
             answer = await asyncio.to_thread(chat, prompt, text)
         if not answer:
             return fallback
@@ -99,12 +101,14 @@ async def claims_for(text):
         # In a new-number greeting to a parent, "Mum" or "Dad" is the recipient.
         if fallback.claimed_identity == "child" and "new contact number" in fallback.tactics:
             if (claims.claimed_identity or "").strip().casefold() in {
-                "", "mum", "mom", "dad", "mother", "father", "parent", "unknown"
+                "", "mum", "mom", "dad", "mother", "father", "parent", "unknown", "my", "me"
             }:
                 claims.claimed_identity = "child"
         if claims.request_type == "unknown":
             claims.request_type = fallback.request_type
-        descriptions = "\n".join(claims.tactics)
+        # Small models can repeat the entire list of allowed labels verbatim.
+        labels = [label.strip().casefold() for label in claims.tactics]
+        descriptions = "" if labels == list(MODEL_TACTICS) else "\n".join(labels)
         claims.tactics = [name for name, pattern in MODEL_TACTICS.items()
                           if name in fallback.tactics or re.search(pattern, descriptions, re.I)]
         return claims

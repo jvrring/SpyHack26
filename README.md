@@ -128,26 +128,24 @@ cd backend
 python3.11 -m venv .venv
 source .venv/bin/activate
 pip install -r requirements.txt
-cp -n .env.example .env       # optional OPENROUTER_API_KEY for model-assisted analysis
-uvicorn app.main:app --host 0.0.0.0 --reload
-ngrok http 8000               # expose to phones
-
-# app (core: Expo Go on iOS + Android)
-cd app
-npm install
-EXPO_PUBLIC_API_URL=https://<ngrok-url> npx expo start   # scan QR with Expo Go
-
-# app (native features: share sheet, Android auto-check)
-npx expo run:android          # development build, needs Android Studio
+cp -n .env.example .env
+python -m app.handler.board
+uvicorn app.main:app --host 0.0.0.0 --port 8000
 ```
 
-Open [the local API docs](http://127.0.0.1:8000/docs) to try `POST /analyse`. For a phone on the same Wi-Fi, set `EXPO_PUBLIC_API_URL` to `http://<computer-LAN-IP>:8000`. The backend matches contacts and checks the board locally. When configured, OpenRouter receives the message text for classification. An empty key, provider error or timeout activates the rules-based classifier.
+Open [the local API docs](http://127.0.0.1:8000/docs) to try `POST /analyse`. The seed command populates an empty board and preserves existing campaigns. Set `LLM_BASE_URL` and `LLM_MODEL` in `backend/.env` for the team's local model. Analysis falls back to rules if the model is unavailable.
 
 ![Tradecraft API routes in the interactive documentation](docs/images/backend-api.png)
 
-For **Turn them**, call `POST /ops` with the transcript, mode, analysis ID and optional sender email. Use the returned `op_id` to load `GET /ops/{id}`. The app can generate a UUID v4 for each start action and reuse it in the optional `Idempotency-Key` header when retrying. A retry returns the original operation. Reusing the key with a changed request returns HTTP 409. The source of the analysis ID is an [open contract question](question.md).
+For Expo, run `ngrok http 8000` in a second terminal. Set `PUBLIC_URL` in `backend/.env` to the HTTPS forwarding URL and restart the API. Set `EXPO_PUBLIC_API_URL` in `mobile/.env.local` to that same URL. In another terminal at the repo root, run
 
-The backend currently persists the operation and opening transcript. Copilot replies and dossier summaries are placeholders for the Handler integration. The board and verdict engine both read `BoardReport` rows from the same SQLite database.
+```bash
+cd mobile
+npm install
+npx expo start
+```
+
+For **Turn them**, send `mode` and `transcript` to `POST /ops`. The analysis ID is optional. Use the returned `op_id` to load `GET /ops/{id}`. Copilot works without mailbox credentials. See [the running guide](RUNNING.md) for setup.
 
 From `backend/` with the virtual environment active, run `python -m unittest discover -s tests` to check verdicts, board search and the operation lifecycle against a temporary database.
 
@@ -168,7 +166,7 @@ From `backend/` with the virtual environment active, run `python -m unittest dis
 - On-device LLM analysis
 
 ## 👥 Team
-- **P1:** Crypto & Native
-- **P2:** Backend & Analysis
-- **P3:** Double Agent & Intel
-- **P4:** App UI & Pitch
+- **Jarad (P1)** Crypto & Native
+- **Charles (P2)** Backend & Analysis
+- **Zhang (P3)** Double Agent & Intel
+- **Ghiles (P4)** App UI & Pitch
