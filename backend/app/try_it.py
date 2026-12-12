@@ -1,8 +1,9 @@
+# Run from backend/:  python -m app.try_it
 import time
 from sqlmodel import SQLModel, Session, create_engine
-from handler import persona
-from handler.bait import create_bait
-from handler.models import Operation
+from app.handler import persona
+from app.handler.bait import create_bait
+from app.handler.models import Operation
 
 engine = create_engine("sqlite://")
 SQLModel.metadata.create_all(engine)

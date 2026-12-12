@@ -1,7 +1,7 @@
-# Run from the folder that CONTAINS the handler/ package (adjust to `app.handler` if nested).
+# Run from backend/:  python -m app.smoke_test
 from sqlmodel import SQLModel, Session, create_engine
-from handler import persona, llm
-from handler.models import Operation, Bait
+from app.handler import persona, llm
+from app.handler.models import Operation, Bait
 
 engine = create_engine("sqlite://")
 SQLModel.metadata.create_all(engine)

@@ -1,13 +1,12 @@
-# Run from backend/app:  python handler/test_board.py   (in-memory DB, no LLM)
-import sys, os; sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+# Run from backend/:  python -m app.handler.test_board
 import time
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from sqlmodel import SQLModel, Session, create_engine
 from sqlmodel.pool import StaticPool
-from handler import persona
-from handler.board import board_matches, classify, make_board_router, seed_board
-from handler.routes import make_router
+from app.handler import persona
+from app.handler.board import board_matches, classify, make_board_router, seed_board
+from app.handler.routes import make_router
 
 engine = create_engine("sqlite://", connect_args={"check_same_thread": False}, poolclass=StaticPool)
 SQLModel.metadata.create_all(engine)
@@ -61,7 +60,7 @@ d = c.get(f"/dossier/{end['dossier_id']}").json()
 for i in d["intel"]:
     if i["kind"] != "tactic": print(f"  {i['kind']:<9} {i['display']:<20} board_reports={i['board_reports']:<3} {i['grade_label']}")
 b2 = c.get("/board").json()
-print("board after op ->", b2["totals"], "| recent[0] from op:", b2["recent"][0]["from_operation"])
+print("board after op ->", b2["totals"], "| recent[0]:", b2["recent"][0]["campaign"], b2["recent"][0]["indicator"])
 assert b2["totals"]["reports"] == 201
 
 # an op unlike anything seeded opens a new campaign

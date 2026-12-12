@@ -1,7 +1,8 @@
+# Run from backend/:  python -m app.test_bait
 from sqlmodel import SQLModel, Session, create_engine, select
-from handler import persona, bait
-from handler.models import Operation, Bait
-from handler.extract import luhn_ok
+from app.handler import persona, bait
+from app.handler.models import Operation, Bait
+from app.handler.extract import luhn_ok
 
 engine = create_engine("sqlite://"); SQLModel.metadata.create_all(engine)
 with Session(engine) as s:

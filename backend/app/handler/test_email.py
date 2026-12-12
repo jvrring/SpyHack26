@@ -1,15 +1,15 @@
-# Run from backend/app:  python handler/test_email.py   (fake SMTP/IMAP, fake LLM, in-memory DB)
-import sys, os; sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+# Run from backend/:  python -m app.handler.test_email
 from email.message import EmailMessage
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from sqlmodel import SQLModel, Session, create_engine, select
 from sqlmodel.pool import StaticPool
-from handler import email_ops, persona
-from handler.models import Message
-from handler.routes import make_router
+from app.handler import email_ops, persona
+from app.handler.models import Message
+from app.handler.routes import make_router
 
 email_ops.DECOY_EMAIL, email_ops.DECOY_APP_PASSWORD = "decoy@example.com", "x"
+email_ops.DEMO_EMAIL_TO = "jack.scam@evil.example"   # the only address mail may go to
 SENT = []
 class FakeSMTP:
     def send_message(self, m): SENT.append(m)
@@ -48,15 +48,20 @@ first = SENT[0]; print("  opening email:", first["To"], "|", first["Subject"], "
 deliver("Jack <jack.scam@evil.example>",
         "Mum just pay sort code 04-00-04 account number 12345678 now\n\nOn Sat, Dec 12 decoy wrote:\n> old stuff 99999999",
         in_reply_to=first["Message-ID"])
-# 2) stranger -> ignored but marked read
+# 2) stranger -> ignored and left unread (never answered)
 deliver("random@spam.example", "Buy cheap watches")
-# 3) html-only reply from the scammer, no thread headers -> matched by sender, html stripped
-deliver("jack.scam@evil.example", "use bitcoin bc1qar0srrr7xfkvy5l643lydnw9re59gtzzwf5mdq", html=True)
+# 3) html-only reply in the thread -> html stripped
+deliver("jack.scam@evil.example", "use bitcoin bc1qar0srrr7xfkvy5l643lydnw9re59gtzzwf5mdq",
+        in_reply_to=first["Message-ID"], html=True)
+# 4) the scammer, but NOT in our thread -> ignored (no unthreaded auto-replies)
+deliver("jack.scam@evil.example", "new topic, unthreaded")
 
 res = email_ops.poll_once(engine)
 print("poll ->", res)
 assert len(res) == 2 and all(x["replied"] for x in res)
-assert all(v[1] for v in INBOX.values()), "everything marked read"
+seen = {k: v[1] for k, v in INBOX.items()}
+print("  marked read:", seen)
+assert seen == {b"1": True, b"2": False, b"3": True, b"4": False}, "only handled mail is marked read"
 assert len(SENT) == 3
 print("  reply threading:", SENT[1]["In-Reply-To"], "| subject:", SENT[1]["Subject"])
 assert SENT[1]["In-Reply-To"] == "<scam0@evil.example>" and first["Message-ID"] in SENT[1]["References"]
@@ -72,6 +77,6 @@ assert {"sortcode", "account", "btc"} <= {i["kind"] for i in state["intel"]}
 
 # email mode when SMTP fails: op still created, error reported
 email_ops._smtp = lambda: (_ for _ in ()).throw(OSError("smtp down"))
-r2 = c.post("/ops", json={"mode": "email", "scammer_email": "x@evil.example", "transcript": "hi"}).json()
+r2 = c.post("/ops", json={"mode": "email", "scammer_email": "jack.scam@evil.example", "transcript": "hi"}).json()
 print("SMTP down ->", r2["email_sent"], r2["email_error"], "| op kept:", bool(r2["op_id"]))
 print("ALL EMAIL TESTS PASSED")
