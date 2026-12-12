@@ -9,12 +9,13 @@ import { Screen } from '@/components/screen';
 import { Button, Chip, Input, Panel, Stamp, T } from '@/components/ui';
 import { Colors, Spacing } from '@/constants/theme';
 import { useStore } from '@/lib/store';
-import { sign } from '@/lib/tradecraft';
+import { sign, type Mode } from '@/lib/tradecraft';
 
 export default function SignScreen() {
   const { contacts } = useStore();
   const [contactId, setContactId] = useState<string | null>(null);
   const [text, setText] = useState('');
+  const [mode, setMode] = useState<Mode>('ink');
   const [signed, setSigned] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
@@ -25,7 +26,7 @@ export default function SignScreen() {
     setSigned(null);
     setError(null);
     try {
-      const out = sign(text, contact.secret);
+      const out = sign(text, contact.secret, mode);
       if (!await Clipboard.setStringAsync(out)) throw new Error('Could not copy the message.');
       setSigned(out);
       Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
@@ -71,6 +72,21 @@ export default function SignScreen() {
           }}
           placeholder="Can you pick me up at 6?"
         />
+        <View style={styles.chips}>
+          {(['ink', 'code'] as const).map((m) => (
+            <Chip
+              key={m}
+              label={m === 'ink' ? 'Invisible ink' : 'Visible code'}
+              selected={m === mode}
+              onPress={() => {
+                setMode(m);
+                setError(null);
+                setSigned(null);
+              }}
+            />
+          ))}
+        </View>
+        <T variant="small">Use a visible code if the channel removes invisible ink.</T>
         <Button title="Sign & copy" onPress={signAndCopy} disabled={!text.trim() || !contact} />
         {error && <T variant="small" color={Colors.impostor}>{error}</T>}
       </Panel>
