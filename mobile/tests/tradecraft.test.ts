@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { bonafides, checkMessage, normalise, sign, verify } from '../lib/tradecraft';
+import { bonafides, checkMessage, normalise, sign, verify } from '../src/lib/tradecraft';
 
 const friend = { name: 'Jo', role: 'sister', secret: '12'.repeat(32) };
 const other = { ...friend, name: 'Bob', secret: 'ef'.repeat(32) };

@@ -4,7 +4,7 @@ const path = require('node:path');
 
 module.exports = config => {
   config = AndroidConfig.Permissions.withPermissions(config, ['android.permission.WAKE_LOCK']);
-  const packageName = config.android.package;
+  const packageName = config.android?.package ?? 'dev.tradecraft.app';
   config = withAndroidManifest(config, mod => {
     const queries = mod.modResults.manifest.queries ??= [];
     const action = 'android.provider.Telephony.SMS_DELIVER';

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { completePair, generateIdentity, pairPayload, validateIdentity } from '../lib/pairing';
+import { completePair, generateIdentity, pairPayload, validateIdentity } from '../src/lib/pairing';
 
 function deterministicRandomness(seed: number) {
   return (length: number) => {
