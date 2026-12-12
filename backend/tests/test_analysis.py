@@ -9,6 +9,7 @@ from sqlmodel import Session, create_engine
 
 from app import main
 from app.handler import email_ops
+from app.handler.board import seed_board
 from app.handler.models import Campaign
 
 
@@ -66,6 +67,24 @@ class AnalysisTests(unittest.TestCase):
             # A provider-only tactic must survive even when local rules see none.
             result = self.analyse("Can you help?")
             self.assertEqual(result["tactics"], ["urgency", "new contact number"])
+
+    def test_seeded_new_number_message_matches_child_and_campaign(self):
+        with Session(self.engine) as db:
+            seed_board(db)
+        text = ("Hi Mum, I've lost my phone so this is my new number. "
+                "Can you send £200 to account number 63032239 today?")
+        contact = {"name": "Jack", "role": "Son"}
+        result = self.analyse(text, [contact])
+        self.assertEqual(result["matched_contact"], contact)
+        self.assertEqual(result["claimed_identity"], "child")
+        self.assertIn("'Hi Mum' new-number scam", [m["campaign"] for m in result["board_matches"]])
+
+    def test_model_echo_of_tactic_list_keeps_local_evidence(self):
+        self.chat.return_value = ("claimed_identity: Moon Museum\nrequest_type: credentials\n"
+                                  "tactics: urgency, fear, new contact number, authority, secrecy, reward")
+        result = self.analyse("Send your password immediately.")
+        self.assertEqual(result["claimed_identity"], "Moon Museum")
+        self.assertEqual(result["tactics"], ["urgency"])
 
     def test_family_role_ambiguity(self):
         text = "Hi Mum, new number. Please send £200 today."

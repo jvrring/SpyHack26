@@ -5,7 +5,7 @@ How to run everything locally and on phones. The repo has two parts:
 | Folder | What | Owner |
 |---|---|---|
 | `mobile/` | Expo app (React Native, TypeScript, Expo Router) | Ghiles (P4) |
-| `backend/` | FastAPI server, **not created yet** | Charles (P2) |
+| `backend/` | FastAPI, SQLite and Handler routes | Charles (P2) |
 
 ---
 
@@ -81,36 +81,27 @@ Always use `npx expo install <package>`, **not** `npm install <package>`. It pic
 
 ---
 
-## 3. Backend (`backend/`): to be confirmed by Charles
+## 3. Backend
 
-> ⚠️ Placeholder until the backend exists. Commands follow the README plan.
+From the repo root, prepare the Python environment and seed an empty board.
 
 ```bash
 cd backend
-python -m venv .venv && source .venv/bin/activate
+python3.11 -m venv .venv
+source .venv/bin/activate
 pip install -r requirements.txt
-cp .env.example .env          # LLM key, decoy Gmail creds, PUBLIC_URL
-uvicorn app.main:app --host 0.0.0.0 --port 8000 --reload
+cp -n .env.example .env
+python -m app.handler.board
 ```
 
-Expose it to the phones in a second terminal:
+Set `LLM_BASE_URL` to the LM Studio server’s URL including `/v1` and set `LLM_MODEL` to its advertised model name. Test with `python -m app.handler.llm`. If the server rejects the optional settings, remove `LLM_EXTRA_BODY`. Leave the mailbox settings blank for copilot.
 
-```bash
-ngrok http 8000
-```
+## 4. Run the demo
 
-Share the `https://….ngrok-free.app` URL with the team as `EXPO_PUBLIC_API_URL`.
-
-Check it's alive: open `https://<ngrok-url>/docs` in a phone browser.
-
----
-
-## 4. Running the whole thing (demo setup)
-
-1. **Terminal 1:** start the backend (`uvicorn …`)
-2. **Terminal 2:** `ngrok http 8000` → copy the URL
-3. **Terminal 3:** `cd mobile && EXPO_PUBLIC_API_URL=<ngrok-url> npx expo start`
-4. Open the app on **both demo phones** via Expo Go.
+1. In a second terminal, run `ngrok http 8000`. Put its HTTPS forwarding URL in `backend/.env` as `PUBLIC_URL` and in `mobile/.env.local` as `EXPO_PUBLIC_API_URL`.
+2. In the first terminal, run `uvicorn app.main:app --host 0.0.0.0 --port 8000`. Open the forwarding URL followed by `/docs` on the phone.
+3. In a third terminal, open `mobile/`, run `npx expo start` and open the app in Expo Go.
+4. If the forwarding URL changes, update both files and restart the backend and Expo.
 
 ---
 

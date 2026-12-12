@@ -4,13 +4,9 @@ You can test Check from your own branch while Charles runs the backend on his Ma
 
 ## 1. Connect your phone
 
-1. Join the same Wi-Fi as Charles’s Mac.
-2. Open [the board endpoint](http://10.207.16.30:8000/board) in your phone’s browser. Seeing JSON means the phone can reach the backend. Empty lists are fine. If the page hangs, ask Charles for his current Wi-Fi address.
-3. In the Expo app’s `.env.local` file, next to `package.json`, add this line and reload the app.
-
-   ```dotenv
-   EXPO_PUBLIC_API_URL=http://10.207.16.30:8000
-   ```
+1. Ask Charles for the HTTPS forwarding URL. Open it with `/board` appended on your phone. Expect JSON.
+2. Set `EXPO_PUBLIC_API_URL` in `mobile/.env.local` to that HTTPS URL without `/board`. Restart Expo.
+3. For a browser-only check on Charles’s Wi-Fi, the last local [board address](http://10.105.94.79:8000/board) may work. The mobile library requires HTTPS.
 
 ## 2. Connect Check to the API
 
@@ -44,6 +40,4 @@ Use `result.explanation` for **Why?** The sample above should give `matched_cont
 
 ## 3. Wire “Turn them” after Check works
 
-One decision is open: `POST /ops` requires an `analysis_id`, and `/analyse` currently omits it. Agree with Charles on where that ID comes from before connecting the button. You can finish the Check screen in the meantime.
-
-Once agreed, send the analysis ID, original message as `transcript`, mode (`email` or `copilot`) and optional `scammer_email` to `POST /ops`. Use the returned `op_id` to open the Ops screen and load `GET /ops/{op_id}`. Charles’s backend saves the opening message. Zhang owns the email conversation that follows.
+Send the original message as `transcript` and `mode: "copilot"` to `POST /ops`. The backend accepts requests without `analysis_id`. Use the returned `op_id` to open the Ops screen and load `GET /ops/{op_id}`. See [the API appendix](../NEWTASKS.md) for the response fields.
