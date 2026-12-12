@@ -1,5 +1,5 @@
 import { router } from 'expo-router';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { StyleSheet, View } from 'react-native';
 import Animated, { FadeIn } from 'react-native-reanimated';
 
@@ -13,9 +13,15 @@ export default function BonafidesScreen() {
   const { contacts } = useStore();
   const [contactId, setContactId] = useState<string | null>(null);
   const [reveal, setReveal] = useState(false);
+  const [now, setNow] = useState(() => new Date());
+
+  useEffect(() => {
+    const timer = setInterval(() => setNow(new Date()), 1000);
+    return () => clearInterval(timer);
+  }, []);
 
   const contact = contacts.find((c) => c.id === contactId) ?? contacts[0];
-  const phrases = contact ? bonafides(contact.secret) : null;
+  const phrases = contact ? bonafides(contact.secret, now) : null;
 
   return (
     <Screen title="BONA FIDES" code="FILE 06 // CHALLENGE A CALLER" modal>
