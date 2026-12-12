@@ -148,14 +148,17 @@ def reply_is_safe(reply: str, bait_values: set[str]) -> tuple[bool, str]:
     for card in find_card_numbers(reply):
         if card not in bait_digits:
             return False, "card-like number not in bait"
-    for run in re.findall(r"\d[\d \-]{8,}\d", reply):
+    # any run of 8+ digits (account numbers, long phone numbers) must be bait
+    for run in re.findall(r"\d[\d \-]{6,}\d", reply):
         if re.sub(r"\D", "", run) not in bait_digits:
             return False, "long number not in bait"
 
-    allowed_emails = {v.lower() for v in bait_values if "@" in v}
+    # any structured identifier must be bait: emails, sort codes, IBANs, wallets, phones
+    allowed = {v.lower() for v in bait_values} | bait_digits
     for item in extract_all(reply):
-        if item["kind"] == "email" and item["value"] not in allowed_emails:
-            return False, "email not in bait"
+        if item["kind"] in ("email", "sortcode", "account", "iban", "btc", "eth", "phone"):
+            if item["value"].lower() not in allowed and re.sub(r"\D", "", item["value"]) not in bait_digits:
+                return False, f"{item['kind']} not in bait"
 
     return True, ""
 
