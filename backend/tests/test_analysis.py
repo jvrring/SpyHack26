@@ -1,3 +1,4 @@
+import json
 import os
 import unittest
 from tempfile import TemporaryDirectory
@@ -37,7 +38,38 @@ class AnalysisTests(unittest.TestCase):
         self.assertGreaterEqual(result["risk_score"], 50)
 
     def test_password_reminder(self):
-        self.assertLess(self.analyse("Never share your password.")["risk_score"], 50)
+        for text in ("Never share your password.", "Your bank will never ask you to share your password."):
+            with self.subTest(text=text):
+                result = self.analyse(text)
+                self.assertEqual(result["request_type"], "unknown")
+                self.assertEqual(result["risk_score"], 0)
+        result = self.analyse("Never share your password. Now send me your PIN.")
+        self.assertEqual(result["request_type"], "credentials")
+
+    def test_ordinary_update(self):
+        result = self.analyse("It's raining today.")
+        self.assertIsNone(result["claimed_identity"])
+        self.assertEqual(result["tactics"], [])
+        self.assertEqual(result["risk_score"], 0)
+        self.assertEqual(self.analyse("It's Jack.")["claimed_identity"], "Jack")
+
+    def test_repeated_model_tactics_score_once(self):
+        claims = {"claimed_identity": "child", "request_type": "payment", "tactics": [
+            "urgency", "new contact number", "Providing a new phone number",
+            "Demanding immediate payment of £200",
+        ]}
+        reply = httpx.Response(200, request=httpx.Request("POST", "https://example.org"),
+                               json={"choices": [{"message": {"content": json.dumps(claims)}}]})
+        with patch.dict(os.environ, OPENROUTER_API_KEY="fixture"), patch(
+            "httpx.AsyncClient.post", return_value=reply
+        ):
+            result = self.analyse("Hi Mum, new number. Send £200 today.", [{"name": "Jack", "role": "son"}])
+            self.assertEqual(result["tactics"], ["urgency", "new contact number"])
+            self.assertEqual(result["risk_score"], 70)
+            self.assertEqual(result["matched_contact"]["name"], "Jack")
+            # A provider-only tactic must survive even when local rules see none.
+            result = self.analyse("Can you help?")
+            self.assertEqual(result["tactics"], ["urgency", "new contact number"])
 
     def test_family_role_ambiguity(self):
         text = "Hi Mum, new number. Please send £200 today."
@@ -65,6 +97,24 @@ class AnalysisTests(unittest.TestCase):
         search = self.client.get("/board/search", params={"q": "track.example.org"}).json()
         self.assertEqual(search["matches"], result["board_matches"])
 
+    def test_board_matches_phone_formatting_in_both_directions(self):
+        cases = [
+            ("07700 900123", "07700900123"),
+            ("07700900124", "(07700) 900-124"),
+            ("+44 7700 900125", "+44\u202f7700-900125"),
+        ]
+        with Session(self.engine) as db:
+            db.add_all([main.BoardReport(campaign="Phone", indicator=stored) for stored, _ in cases])
+            db.commit()
+        for stored, incoming in cases:
+            with self.subTest(incoming=incoming):
+                report = self.analyse(f"Call {incoming}.")
+                found = self.client.get("/board/search", params={"q": incoming}).json()
+                for matches in (report["board_matches"], found["matches"]):
+                    self.assertEqual([row["indicator"] for row in matches], [stored])
+                self.assertGreaterEqual(report["risk_score"], 50)
+        self.assertEqual(self.analyse("Call 07700 900129.")["board_matches"], [])
+
     def test_start_retry_and_dossier(self):
         headers = {"Idempotency-Key": str(uuid4())}
         body = {"analysis_id": "fixture", "transcript": "Hi Mum", "mode": "email",
@@ -73,6 +123,7 @@ class AnalysisTests(unittest.TestCase):
         self.assertEqual(response.status_code, 200)
         op_id = response.json()["op_id"]
         self.assertEqual(self.client.post("/ops", headers=headers, json=body).json(), response.json())
+
         conflict = self.client.post("/ops", headers=headers, json={**body, "transcript": "Different"})
         self.assertEqual(conflict.status_code, 409)
         op = self.client.get(f"/ops/{op_id}").json()
