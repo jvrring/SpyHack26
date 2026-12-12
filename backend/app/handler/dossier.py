@@ -72,7 +72,7 @@ def build_dossier(session: Session, op: Operation) -> Dossier:
     if tactics:
         summary += " Tactics used: " + ", ".join(TACTIC_TEXT.get(t, t) for t in tactics) + "."
     if hits:
-        summary += f" A canary link was opened {len(hits)} time(s), confirming their infrastructure."
+        summary += f" The demo link was opened {len(hits)} time(s)."
 
     body = {
         "op_id": op.id,

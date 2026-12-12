@@ -22,9 +22,10 @@ import json
 from datetime import datetime, timezone
 from typing import Callable, Optional
 
-from fastapi import APIRouter, Depends, HTTPException, Request
+from fastapi import APIRouter, Depends, HTTPException, Header
 from fastapi.responses import HTMLResponse
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, UUID4
+from sqlalchemy.exc import IntegrityError
 from sqlmodel import Session, select
 
 from . import email_ops
@@ -42,15 +43,15 @@ HARMLESS_PAGE = (
 
 
 class OpCreate(BaseModel):
-    analysis_id: Optional[str] = None
+    analysis_id: Optional[str] = Field(default=None, max_length=128)
     mode: str = Field(default="copilot", pattern="^(email|copilot)$")
-    scammer_email: Optional[str] = None
+    scammer_email: Optional[str] = Field(default=None, max_length=320)
     claimed_identity: Optional[str] = None
-    transcript: str = Field(min_length=1, max_length=4000)  # the original scam message
+    transcript: str = Field(min_length=1, max_length=16000)  # the original scam message
 
 
 class CopilotIn(BaseModel):
-    incoming: str = Field(min_length=1, max_length=4000)
+    incoming: str = Field(min_length=1, max_length=16000)
 
 
 def _intel_json(r: Intel) -> dict:
@@ -70,23 +71,44 @@ def make_router(get_session: Callable) -> APIRouter:
     router = APIRouter()
 
     @router.post("/ops")
-    def create_op(body: OpCreate, session: Session = Depends(get_session)):
-        if body.mode == "email" and not body.scammer_email:
-            raise HTTPException(422, "email mode needs scammer_email")
-        op = Operation(analysis_id=body.analysis_id, mode=body.mode,
-                       scammer_email=body.scammer_email, claimed_identity=body.claimed_identity)
+    def create_op(body: OpCreate, session: Session = Depends(get_session), idempotency_key: Optional[UUID4] = Header(default=None)):
+        if body.mode == 'email' and not body.scammer_email:
+            raise HTTPException(422, 'email mode needs scammer_email')
+        if body.mode == 'email' and email_ops.configured() and not email_ops.is_demo_recipient(body.scammer_email):
+            raise HTTPException(422, 'Email is limited to the configured demo teammate')
+        fields = body.model_dump(exclude={'transcript'})
+        op = Operation(**fields)
+        if idempotency_key:
+            op.id = idempotency_key.hex
         session.add(op)
-        session.commit()
+        try:
+            session.commit()
+        except IntegrityError:
+            session.rollback()
+            if not idempotency_key:
+                raise
+            existing = session.get(Operation, idempotency_key.hex)
+            if existing is None:
+                raise
+            first_message = session.exec(select(Message).where(Message.op_id == existing.id).order_by(Message.id)).first()
+            if not first_message or first_message.text != body.transcript or any(getattr(existing, k) != v for k, v in fields.items()):
+                raise HTTPException(409, 'Idempotency key already used for another request')
+            return {'op_id': existing.id}
         session.refresh(op)
         create_bait(session, op)
         # first turn: the agent replies to the original scam message
         first = next_turn(session, op, body.transcript)
         email_error = None
         if op.mode == "email":
-            try:
-                email_ops.start_email_op(session, op, first["reply"])
-            except Exception as e:  # don't lose the op: the app can switch to copilot
-                email_error = str(e)[:200]
+            if not email_ops.configured():
+                email_error = 'Demo email not configured'
+            else:
+                try:
+                    email_ops.start_email_op(session, op, first["reply"])
+                except Exception:  # don't lose the op: the app can switch to copilot; never expose the error
+                    email_error = 'Demo email unavailable'
+        if idempotency_key:
+            return {'op_id': op.id}
         return {"op_id": op.id, "status": op.status, "mode": op.mode,
                 "first_reply": first["reply"], "used_fallback": first["used_fallback"],
                 "email_sent": op.mode == "email" and email_error is None and bool(first["reply"]),
@@ -111,8 +133,8 @@ def make_router(get_session: Callable) -> APIRouter:
     @router.post("/ops/{op_id}/copilot")
     def copilot(op_id: str, body: CopilotIn, session: Session = Depends(get_session)):
         op = _get_op(session, op_id)
-        if op.status != "active":
-            raise HTTPException(409, f"operation is {op.status}")
+        if op.status != "active" or op.mode != "copilot":
+            raise HTTPException(409, "Requires an active copilot operation")
         turn = next_turn(session, op, body.incoming)
         return {"suggested_reply": turn["reply"], "intel": turn["intel"],
                 "stop": turn["stop"], "stop_reason": turn["stop_reason"],
@@ -146,20 +168,13 @@ def make_router(get_session: Callable) -> APIRouter:
         return {"dossier_id": d.id, **json.loads(d.body_json)}
 
     @router.get("/c/{canary_id}", response_class=HTMLResponse)
-    def canary(canary_id: str, request: Request, session: Session = Depends(get_session)):
-        """Log the hit and return a harmless page. NOTHING is fetched or executed here."""
+    def canary(canary_id: str, session: Session = Depends(get_session)):
+        """Log an anonymous synthetic hit and return a harmless page. NOTHING is fetched or executed here."""
         bait = session.exec(select(Bait).where(Bait.canary_id == canary_id)).first()
         if bait:  # unknown ids get the same page but are not logged (no probing signal)
-            forwarded = request.headers.get("x-forwarded-for", "").split(",")[0].strip()
-            ip = forwarded or (request.client.host if request.client else "")
-            ua = request.headers.get("user-agent", "")[:200]
-            session.add(CanaryHit(canary_id=canary_id, op_id=bait.op_id, ip=ip, user_agent=ua))
-            if ip:
-                row, _ = upsert_intel(session, bait.op_id, "canary_hit", ip,
-                                      f"canary link opened from {ip}", source="canary",
-                                      reliability="A", credibility="1")
-                row.note = ua
-                session.add(row)
+            session.add(CanaryHit(canary_id=canary_id, op_id=bait.op_id))
+            upsert_intel(session, bait.op_id, 'canary_hit', canary_id, 'Demo link opened',
+                         source='canary', reliability='A', credibility='1')
             session.commit()
         return HTMLResponse(HARMLESS_PAGE)
 

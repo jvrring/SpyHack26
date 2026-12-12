@@ -10,9 +10,11 @@ Station Chief, in main.py startup:
   The engine must allow threads: create_engine(url, connect_args={"check_same_thread": False})
 
 Safety:
-  - We only answer mail that belongs to an active email operation: it must be in reply to
-    our thread (In-Reply-To/References) or come from the operation's scammer_email.
-    Anything else in the inbox is ignored (marked read, never answered).
+  - Demo-only: mail is only ever sent to DEMO_EMAIL_TO, the consenting teammate. Nothing
+    is ever sent to a third party. We only answer mail that belongs to an active email
+    operation: it must be in reply to our thread (In-Reply-To/References) and come from
+    the operation's scammer_email, which must be the demo recipient.
+    Anything else in the inbox is ignored (left unread, never answered).
   - Message bodies are attacker-controlled: we only take text, strip quoted history and HTML,
     and hand it to next_turn, which treats it as untrusted data. We never open links or
     attachments.
@@ -20,6 +22,8 @@ Safety:
 Env vars:
   DECOY_EMAIL          the decoy Gmail address
   DECOY_APP_PASSWORD   a Gmail app password (Google account > Security > App passwords)
+  DEMO_EMAIL_TO        the explicitly consenting test recipient (the teammate playing the scammer).
+                       Mail is ONLY ever sent to this address; anything blank disables mail.
   IMAP_HOST            default imap.gmail.com
   SMTP_HOST            default smtp.gmail.com
   EMAIL_POLL_S         default 10
@@ -47,6 +51,7 @@ log = logging.getLogger("handler.email")
 
 DECOY_EMAIL = os.getenv("DECOY_EMAIL", "")
 DECOY_APP_PASSWORD = os.getenv("DECOY_APP_PASSWORD", "")
+DEMO_EMAIL_TO = os.getenv('DEMO_EMAIL_TO', '').strip()
 IMAP_HOST = os.getenv("IMAP_HOST", "imap.gmail.com")
 SMTP_HOST = os.getenv("SMTP_HOST", "smtp.gmail.com")
 POLL_S = float(os.getenv("EMAIL_POLL_S", "10"))
@@ -55,7 +60,11 @@ LAST_ERROR = ""  # most recent loop error, shown by GET /ops/{id} debugging if n
 
 
 def configured() -> bool:
-    return bool(DECOY_EMAIL and DECOY_APP_PASSWORD)
+    return bool(DECOY_EMAIL and DECOY_APP_PASSWORD and DEMO_EMAIL_TO)
+
+
+def is_demo_recipient(address: Optional[str]) -> bool:
+    return bool(DEMO_EMAIL_TO and address and DEMO_EMAIL_TO.casefold() == address.casefold())
 
 
 # Factories, so tests can swap in fakes without a network.
@@ -76,9 +85,11 @@ def _imap():
 def send_email(to: str, subject: str, body: str, in_reply_to: Optional[str] = None,
                references: Optional[str] = None) -> str:
     """Send a plain-text email from the decoy. Returns our Message-ID."""
+    if not configured() or not is_demo_recipient(to):
+        raise RuntimeError('Only the configured demo teammate may receive mail')
     msg = EmailMessage()
     msg["From"] = DECOY_EMAIL
-    msg["To"] = to
+    msg["To"] = DEMO_EMAIL_TO
     msg["Subject"] = subject
     msg_id = make_msgid(domain=(DECOY_EMAIL.split("@")[-1] or "localhost"))
     msg["Message-ID"] = msg_id
@@ -163,7 +174,7 @@ def _ids(header: Optional[str]) -> list[str]:
 
 
 def match_operation(session: Session, sender: str, refs: list[str]) -> Optional[Operation]:
-    """Thread match first (strong), then sender match against active email ops."""
+    """Only a known active email thread whose sender matches: no unthreaded auto-replies."""
     active = list(session.exec(select(Operation).where(Operation.mode == "email",
                                                        Operation.status == "active")))
     for op in active:
@@ -171,9 +182,6 @@ def match_operation(session: Session, sender: str, refs: list[str]) -> Optional[
             # thread matches, but if we know the scammer's address it must match too
             if not op.scammer_email or op.scammer_email.lower() == sender:
                 return op
-    for op in sorted(active, key=lambda o: o.started_at, reverse=True):
-        if op.scammer_email and op.scammer_email.lower() == sender:
-            return op
     return None
 
 
@@ -181,7 +189,7 @@ def handle_message(session: Session, raw: bytes) -> Optional[dict]:
     """Process one raw email. Returns a small result dict, or None if it was ignored."""
     msg = email.message_from_bytes(raw, policy=email.policy.default)
     sender = parseaddr(str(msg.get("From", "")))[1].lower()
-    if not sender or sender == DECOY_EMAIL.lower():
+    if not sender or sender == DECOY_EMAIL.lower() or not is_demo_recipient(sender):
         return None
     their_id = str(msg.get("Message-ID", "")).strip() or None
     refs = _ids(str(msg.get("In-Reply-To", ""))) + _ids(str(msg.get("References", "")))
@@ -221,10 +229,11 @@ def poll_once(engine) -> list[dict]:
                     res = handle_message(session, parts[0][1])
                 if res:
                     results.append(res)
+                    # mark handled mail read so we never answer the same mail twice;
+                    # unrelated mail is left unread and untouched
+                    m.store(num, "+FLAGS", "\\Seen")
             except Exception as e:  # one bad email must not stop the loop
                 log.exception("email handling failed: %s", e)
-            # mark read either way so we never answer the same mail twice
-            m.store(num, "+FLAGS", "\\Seen")
     finally:
         try:
             m.logout()
@@ -243,7 +252,7 @@ def start_email_loop(engine) -> bool:
     """Start the background poller once. Returns False if email isn't configured."""
     global _thread
     if not configured():
-        log.warning("email loop not started: DECOY_EMAIL / DECOY_APP_PASSWORD not set (copilot mode still works)")
+        log.warning("email loop not started: DECOY_EMAIL / DECOY_APP_PASSWORD / DEMO_EMAIL_TO not all set (copilot mode still works)")
         return False
     if _thread and _thread.is_alive():
         return True
@@ -263,23 +272,9 @@ def start_email_loop(engine) -> bool:
 
     _thread = threading.Thread(target=run, name="handler-email-loop", daemon=True)
     _thread.start()
-    log.info("email loop started for %s, polling every %ss", DECOY_EMAIL, POLL_S)
+    log.info("email loop started for the configured demo mailbox, polling every %ss", POLL_S)
     return True
 
 
 def stop_email_loop() -> None:
     _stop.set()
-
-
-if __name__ == "__main__":
-    # python -m handler.email_ops you@example.com  -> sends a test email, then polls once
-    import sys
-    logging.basicConfig(level=logging.INFO)
-    if not configured():
-        sys.exit("Set DECOY_EMAIL and DECOY_APP_PASSWORD in .env first")
-    if len(sys.argv) > 1:
-        print("sent:", send_email(sys.argv[1], "Tradecraft test", "Hello from the decoy inbox."))
-    m = _imap()
-    m.select("INBOX")
-    print("unread:", len((m.search(None, "UNSEEN")[1][0] or b"").split()))
-    m.logout()
