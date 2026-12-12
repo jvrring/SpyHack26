@@ -1,15 +1,15 @@
 import json
-import os
 import unittest
 from tempfile import TemporaryDirectory
 from unittest.mock import patch
 from uuid import uuid4
 
-import httpx
 from fastapi.testclient import TestClient
 from sqlmodel import Session, create_engine
 
 from app import main
+from app.handler import email_ops
+from app.handler.models import Campaign
 
 
 class AnalysisTests(unittest.TestCase):
@@ -20,7 +20,9 @@ class AnalysisTests(unittest.TestCase):
                                connect_args={"check_same_thread": False})
         self.addCleanup(engine.dispose)
         self.enterContext(patch.object(main, "engine", engine))
-        self.enterContext(patch.dict(os.environ, OPENROUTER_API_KEY=""))
+        self.chat = self.enterContext(patch('app.analysis.chat', return_value=None))
+        self.enterContext(patch('app.handler.persona.chat', return_value=None))
+        self.enterContext(patch('app.handler.email_ops.configured', return_value=False))
         self.client = self.enterContext(TestClient(main.app))
         self.engine = engine
 
@@ -30,9 +32,7 @@ class AnalysisTests(unittest.TestCase):
         return response.json()
 
     def test_provider_timeout_still_flags_password_request(self):
-        with patch.dict(os.environ, OPENROUTER_API_KEY="fixture"), patch(
-            "httpx.AsyncClient.post", side_effect=httpx.ReadTimeout("fixture")
-        ):
+        with patch('app.analysis.chat', side_effect=TimeoutError('fixture')):
             result = self.analyse("Kindly disclose the password for your exhibit account.")
         self.assertEqual(result["request_type"], "credentials")
         self.assertGreaterEqual(result["risk_score"], 50)
@@ -58,11 +58,7 @@ class AnalysisTests(unittest.TestCase):
             "urgency", "new contact number", "Providing a new phone number",
             "Demanding immediate payment of £200",
         ]}
-        reply = httpx.Response(200, request=httpx.Request("POST", "https://example.org"),
-                               json={"choices": [{"message": {"content": json.dumps(claims)}}]})
-        with patch.dict(os.environ, OPENROUTER_API_KEY="fixture"), patch(
-            "httpx.AsyncClient.post", return_value=reply
-        ):
+        with patch('app.analysis.chat', return_value=json.dumps(claims)):
             result = self.analyse("Hi Mum, new number. Send £200 today.", [{"name": "Jack", "role": "son"}])
             self.assertEqual(result["tactics"], ["urgency", "new contact number"])
             self.assertEqual(result["risk_score"], 70)
@@ -141,3 +137,51 @@ class AnalysisTests(unittest.TestCase):
         self.assertGreaterEqual(result["risk_score"], 50)
         self.assertLess(self.analyse("Visit https://online.hsbc.co.uk")["risk_score"], 50)
         self.assertGreaterEqual(self.analyse("Visit https://royalma1l.example.org")["risk_score"], 50)
+
+    def test_handler_end_to_end(self):
+        body = {'mode': 'copilot', 'transcript': 'Hi Mum, new number. Account number 63032239.'}
+        started = self.client.post('/ops', json=body).json()
+        path = '/ops/' + started['op_id']
+        self.assertTrue(started['used_fallback'])
+        op = self.client.get(path).json()
+        self.assertTrue(any(i['kind'] == 'account' for i in op['intel']))
+        self.assertTrue(self.client.post(path + '/copilot', json={'incoming': 'Can you help?'}).json()['suggested_reply'])
+        cid = next(b['value'] for b in op['bait'] if b['kind'] == 'canary').rsplit('/', 1)[1]
+        self.assertEqual(self.client.get('/c/' + cid).status_code, 200)
+        dossier_id = self.client.post(path + '/end').json()['dossier_id']
+        self.assertEqual(self.client.post(path + '/end').json()['dossier_id'], dossier_id)
+        dossier = self.client.get('/dossier/' + dossier_id).json()
+        self.assertEqual(dossier['canary_hits'], 1)
+        self.assertTrue(dossier['intel'])
+        self.assertEqual(self.client.get('/board').json()['campaigns'][0]['reports'], 1)
+        hit = self.client.get('/board/search', params={'q': '63032239'}).json()['matches'][0]
+        self.assertEqual(hit['id'], self.analyse(body['transcript'])['board_matches'][0]['id'])
+
+    def test_email_loop_starts_and_stops_with_lifespan(self):
+        with patch.object(main, 'start_email_loop', return_value=True) as start, patch.object(main, 'stop_email_loop') as stop:
+            with TestClient(main.app):
+                start.assert_called_once_with(self.engine)
+            stop.assert_called_once_with()
+
+    def test_email_demo_recipient_only(self):
+        headers = {"Idempotency-Key": str(uuid4())}
+        body = {"mode": "email", "transcript": "Hi Mum, new number.", "scammer_email": "other@example.org"}
+        with patch.object(email_ops, 'configured', return_value=True), \
+                patch.object(email_ops, 'DEMO_EMAIL_TO', 'teammate@example.org'), \
+                patch.object(email_ops, 'send_email', return_value='<message@example.org>') as send:
+            rejected = self.client.post('/ops', headers=headers, json=body)
+            self.assertEqual(rejected.status_code, 422)
+            good = {**body, 'scammer_email': 'teammate@example.org'}
+            first = self.client.post('/ops', headers=headers, json=good)
+            self.assertEqual(first.status_code, 200)
+            again = self.client.post('/ops', headers=headers, json=good)
+            self.assertEqual(again.json(), first.json())
+            send.assert_called_once()
+
+    def test_board_keeps_distinct_campaigns_with_same_name(self):
+        with Session(self.engine) as db:
+            db.add_all([Campaign(name="New", report_count=n) for n in (1, 2)])
+            db.commit()
+        board = self.client.get("/board").json()
+        self.assertEqual([c["reports"] for c in board["campaigns"]], [2, 1])
+        self.assertEqual(board["totals"]["reports"], 3)

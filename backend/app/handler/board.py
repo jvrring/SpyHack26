@@ -33,8 +33,10 @@ from datetime import datetime, timedelta, timezone
 from typing import Callable, Optional
 
 from fastapi import APIRouter, Depends, Query
-from sqlmodel import Session, SQLModel, delete, select
+from sqlalchemy import func
+from sqlmodel import Field, Session, SQLModel, delete, select
 
+from ..analysis import PHONE, PHONE_SEPARATORS
 from .extract import extract_all
 from .models import Campaign, Indicator, Intel, Message, Operation, Report
 
@@ -170,6 +172,45 @@ def file_operation(session: Session, op: Operation) -> Optional[dict]:
     return {"campaign_id": campaign.id, "campaign": campaign.name, "reason": reason, "report_id": report.id}
 
 
+
+# ---------------------------------------------------- legacy P2 board rows --
+
+def timestamp():
+    return datetime.now(timezone.utc).isoformat()
+
+
+class BoardReport(SQLModel, table=True):
+    id: int | None = Field(default=None, primary_key=True)
+    campaign: str = Field(index=True)
+    indicator: str = Field(index=True)
+    reported_at: str = Field(default_factory=timestamp)
+
+
+def match_phone_formats(condition, indicators):
+    strip_format = str.maketrans("", "", PHONE_SEPARATORS)
+    numbers = {value.translate(strip_format) for value in indicators if PHONE.fullmatch(value)}
+    if not numbers:
+        return condition
+    stored = BoardReport.indicator
+    for separator in PHONE_SEPARATORS:
+        stored = func.replace(stored, separator, "")
+    return condition | stored.in_(numbers)
+
+
+def shared_rows(db, condition=None):
+    rows = select(Indicator, Campaign.name).outerjoin(Campaign, Campaign.id == Indicator.campaign_id)
+    if condition is not None:
+        rows = rows.where(condition)
+    return [BoardReport(id=item.id, campaign=name or "Unassigned",
+                        indicator="•••• " + item.value[-4:] if item.kind == "card" else item.value,
+                        reported_at=item.last_seen.isoformat())
+            for item, name in db.exec(rows.order_by(Indicator.last_seen.desc(), Indicator.id.desc()).limit(50))]
+
+
+def recent_rows(shared, legacy):
+    return sorted([*shared, *legacy], key=lambda row: row.reported_at, reverse=True)[:50]
+
+
 # -------------------------------------------------------------- reading ----
 
 def _campaign_json(session: Session, c: Campaign, top: int = 5) -> dict:
@@ -222,7 +263,10 @@ def board_search(session: Session, q: str) -> list[dict]:
         if ("ind", i.id) in seen:
             return
         seen.add(("ind", i.id))
-        out.append({"type": "indicator", "match": match, "kind": i.kind, "value": _display(i),
+        masked = "•••• " + i.value[-4:] if i.kind == "card" else i.value
+        display = masked if i.kind == "card" else _display(i)
+        out.append({"type": "indicator", "match": match, "kind": i.kind, "value": display,
+                    "id": i.id, "indicator": masked, "reported_at": i.last_seen.isoformat(),
                     "report_count": i.report_count, "campaign_id": i.campaign_id,
                     "campaign": names.get(i.campaign_id)})
 
@@ -273,11 +317,35 @@ def make_board_router(get_session: Callable) -> APIRouter:
 
     @router.get("/board")
     def get_board(session: Session = Depends(get_session)):
-        return board_summary(session)
+        result = board_summary(session, recent=0)
+        campaigns = result["campaigns"]
+        by_name = {}
+        for campaign in campaigns:
+            campaign["reports"] = campaign["report_count"]
+            by_name.setdefault(campaign["name"], campaign)
+        counts = session.exec(select(BoardReport.campaign, func.count(BoardReport.id))
+                              .group_by(BoardReport.campaign)).all()
+        for name, count in counts:
+            if name in by_name:
+                by_name[name]["reports"] += count
+                by_name[name]["report_count"] += count
+            else:
+                campaigns.append({"name": name, "reports": count})
+        campaigns.sort(key=lambda c: (-c["reports"], c["name"]))
+        result["totals"].update(campaigns=len(campaigns), reports=sum(c["reports"] for c in campaigns))
+        # The public feed shows indicators, never full conversation text.
+        legacy = session.exec(select(BoardReport).order_by(BoardReport.reported_at.desc(), BoardReport.id.desc()).limit(50)).all()
+        result['recent'] = recent_rows(shared_rows(session), legacy)
+        return result
 
     @router.get("/board/search")
-    def search_board(q: str = Query("", max_length=200), session: Session = Depends(get_session)):
-        return {"matches": board_search(session, q)}
+    def search_board(session: Session = Depends(get_session), q: str = Query(min_length=1, max_length=512)):
+        query = q.strip().casefold()
+        if not query:
+            return {'matches': []}
+        condition = (func.lower(BoardReport.indicator).contains(query, autoescape=True) | func.lower(BoardReport.campaign).contains(query, autoescape=True))
+        legacy = session.exec(select(BoardReport).where(match_phone_formats(condition, [query])).order_by(BoardReport.id.desc()).limit(50)).all()
+        return {'matches': (board_search(session, q) + list(legacy))[:50]}
 
     return router
 
