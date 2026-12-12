@@ -1,16 +1,17 @@
 /**
  * In-memory app state shared between screens (contacts, recent verdicts).
- * Contacts will move to expo-secure-store once P1's pairing lands.
+ * Contacts are loaded from the device vault; secrets never leave the device.
  */
-import { createContext, useContext, useState, type ReactNode } from 'react';
+import { createContext, useCallback, useContext, useEffect, useState, type ReactNode } from 'react';
 
-import { mockContacts, mockVerdicts } from './mock';
 import type { Contact, Verdict } from './types';
+import { listContacts } from './vault';
 
 type Store = {
   contacts: Contact[];
   verdicts: Verdict[];
-  addContact: (c: Contact) => void;
+  contactsError: string | null;
+  reloadContacts: () => Promise<boolean>;
   addVerdict: (v: Verdict) => void;
   currentOpId: string | null;
   setCurrentOpId: (id: string | null) => void;
@@ -18,18 +19,45 @@ type Store = {
 
 const StoreContext = createContext<Store | null>(null);
 
+function publicVerdict(verdict: Verdict): Verdict {
+  if (!verdict.signer) return verdict;
+  return {
+    ...verdict,
+    signer: { name: verdict.signer.name, role: verdict.signer.role },
+  };
+}
+
+function errorMessage(error: unknown) {
+  return error instanceof Error ? error.message : 'Could not load paired contacts.';
+}
+
 export function StoreProvider({ children }: { children: ReactNode }) {
-  const [contacts, setContacts] = useState<Contact[]>(mockContacts);
-  const [verdicts, setVerdicts] = useState<Verdict[]>(mockVerdicts);
-  const [currentOpId, setCurrentOpId] = useState<string | null>(null);
+  const [contacts, setContacts] = useState<Contact[]>([]);
+  const [verdicts, setVerdicts] = useState<Verdict[]>([]);
+  const [contactsError, setContactsError] = useState<string | null>(null);
+
+  const reloadContacts = useCallback(() => listContacts().then(
+    (stored) => {
+      setContacts(stored.map(contact => ({ ...contact, id: `${contact.name}|${contact.role}` })));
+      setContactsError(null);
+      return true;
+    },
+    (error) => {
+      setContactsError(errorMessage(error));
+      return false;
+    },
+  ), []);
+
+  useEffect(() => {
+    void reloadContacts();
+  }, [reloadContacts]);
 
   const value: Store = {
     contacts,
     verdicts,
-    addContact: (c) => setContacts((prev) => [...prev, c]),
-    addVerdict: (v) => setVerdicts((prev) => [v, ...prev].slice(0, 20)),
-    currentOpId,
-    setCurrentOpId,
+    contactsError,
+    reloadContacts,
+    addVerdict: (v) => setVerdicts((prev) => [publicVerdict(v), ...prev].slice(0, 20)),
   };
 
   return <StoreContext.Provider value={value}>{children}</StoreContext.Provider>;

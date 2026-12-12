@@ -1,3 +1,4 @@
+import { router } from 'expo-router';
 import { useState } from 'react';
 import { StyleSheet, View } from 'react-native';
 import Animated, { FadeIn } from 'react-native-reanimated';
@@ -6,32 +7,39 @@ import { Screen } from '@/components/screen';
 import { Button, Chip, Panel, T } from '@/components/ui';
 import { Colors, Spacing } from '@/constants/theme';
 import { useStore } from '@/lib/store';
-import { bonafides } from '@/lib/tradecraft.mock';
+import { bonafides } from '@/lib/tradecraft';
 
 export default function BonafidesScreen() {
   const { contacts } = useStore();
   const [contactId, setContactId] = useState<string | null>(null);
   const [reveal, setReveal] = useState(false);
 
-  const contact = contacts.find((c) => c.id === contactId);
-  const phrases = contact ? bonafides(contact) : null;
+  const contact = contacts.find((c) => c.id === contactId) ?? contacts[0];
+  const phrases = contact ? bonafides(contact.secret) : null;
 
   return (
     <Screen title="BONA FIDES" code="FILE 06 // CHALLENGE A CALLER" modal>
       <Panel label="Who claims to be calling?">
-        <View style={styles.chips}>
-          {contacts.map((c) => (
-            <Chip
-              key={c.id}
-              label={`${c.name} · ${c.role}`}
-              selected={c.id === contactId}
-              onPress={() => {
-                setContactId(c.id);
-                setReveal(false);
-              }}
-            />
-          ))}
-        </View>
+        {contacts.length === 0 ? (
+          <>
+            <T variant="small">No paired contacts yet. Pair someone before challenging a caller.</T>
+            <Button title="Pair a contact" variant="ghost" onPress={() => router.push('/pair')} />
+          </>
+        ) : (
+          <View style={styles.chips}>
+            {contacts.map((c) => (
+              <Chip
+                key={c.id}
+                label={`${c.name} · ${c.role}`}
+                selected={c.id === contact?.id}
+                onPress={() => {
+                  setContactId(c.id);
+                  setReveal(false);
+                }}
+              />
+            ))}
+          </View>
+        )}
       </Panel>
 
       {phrases && contact && (

@@ -1,5 +1,6 @@
 import * as Clipboard from 'expo-clipboard';
 import * as Haptics from 'expo-haptics';
+import { router } from 'expo-router';
 import { useState } from 'react';
 import { StyleSheet, View } from 'react-native';
 import Animated, { FadeIn } from 'react-native-reanimated';
@@ -8,40 +9,55 @@ import { Screen } from '@/components/screen';
 import { Button, Chip, Input, Panel, Stamp, T } from '@/components/ui';
 import { Colors, Spacing } from '@/constants/theme';
 import { useStore } from '@/lib/store';
-import { sign } from '@/lib/tradecraft.mock';
+import { sign } from '@/lib/tradecraft';
 
 export default function SignScreen() {
   const { contacts } = useStore();
-  const [contactId, setContactId] = useState<string | null>(contacts[0]?.id ?? null);
+  const [contactId, setContactId] = useState<string | null>(null);
   const [text, setText] = useState('');
   const [signed, setSigned] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
 
-  const contact = contacts.find((c) => c.id === contactId);
+  const contact = contacts.find((c) => c.id === contactId) ?? contacts[0];
 
   async function signAndCopy() {
     if (!contact) return;
-    const out = sign(text, contact);
-    await Clipboard.setStringAsync(out);
-    setSigned(out);
-    Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+    setSigned(null);
+    setError(null);
+    try {
+      const out = sign(text, contact.secret);
+      if (!await Clipboard.setStringAsync(out)) throw new Error('Could not copy the message.');
+      setSigned(out);
+      Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : 'Could not sign and copy the message.');
+    }
   }
 
   return (
     <Screen title="INVISIBLE INK" code="FILE 03 // SIGN A MESSAGE">
       <Panel label="Recipient">
-        <View style={styles.chips}>
-          {contacts.map((c) => (
-            <Chip
-              key={c.id}
-              label={`${c.name} · ${c.role}`}
-              selected={c.id === contactId}
-              onPress={() => {
-                setContactId(c.id);
-                setSigned(null);
-              }}
-            />
-          ))}
-        </View>
+        {contacts.length === 0 ? (
+          <>
+            <T variant="small">No paired contacts yet. Pair someone before signing a message.</T>
+            <Button title="Pair a contact" variant="ghost" onPress={() => router.push('/pair')} />
+          </>
+        ) : (
+          <View style={styles.chips}>
+            {contacts.map((c) => (
+              <Chip
+                key={c.id}
+                label={`${c.name} · ${c.role}`}
+                selected={c.id === contact?.id}
+                onPress={() => {
+                  setContactId(c.id);
+                  setError(null);
+                  setSigned(null);
+                }}
+              />
+            ))}
+          </View>
+        )}
       </Panel>
 
       <Panel label="Message">
@@ -50,11 +66,13 @@ export default function SignScreen() {
           value={text}
           onChangeText={(t) => {
             setText(t);
+            setError(null);
             setSigned(null);
           }}
           placeholder="Can you pick me up at 6?"
         />
         <Button title="Sign & copy" onPress={signAndCopy} disabled={!text.trim() || !contact} />
+        {error && <T variant="small" color={Colors.impostor}>{error}</T>}
       </Panel>
 
       {signed && (

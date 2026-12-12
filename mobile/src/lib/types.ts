@@ -7,8 +7,10 @@ export type Contact = {
   id: string;
   name: string;
   role: string; // e.g. "Son", "Mum", "Boss"
-  pairedAt: string; // ISO date
+  secret: string;
 };
+
+export type PublicContact = Pick<Contact, 'name' | 'role'>;
 
 export type VerdictKind = 'verified' | 'impostor' | 'suspicious' | 'clear';
 
@@ -30,7 +32,7 @@ export type Verdict = {
   kind: VerdictKind;
   text: string;
   checkedAt: string; // ISO date
-  signer?: Contact;
+  signer?: PublicContact;
   analysis?: Analysis;
 };
 

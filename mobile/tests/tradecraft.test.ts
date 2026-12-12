@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import { completePair, generateIdentity, pairPayload } from '../src/lib/pairing';
 import { bonafides, checkMessage, normalise, sign, verify } from '../src/lib/tradecraft';
 
 const friend = { name: 'Jo', role: 'sister', secret: '12'.repeat(32) };
@@ -24,6 +25,20 @@ for (const mode of ['ink', 'code'] as const) {
     assert.equal(sign(signed, friend.secret, mode, at(-1)), signed);
   });
 }
+
+test('two paired identities complete a local sign and check round trip without exposing secrets', async () => {
+  const aliceIdentity = generateIdentity(length => new Uint8Array(length).fill(3));
+  const bobIdentity = generateIdentity(length => new Uint8Array(length).fill(71));
+  const alicePayload = pairPayload(aliceIdentity, { name: 'Alice', role: 'case officer' });
+  const bobPayload = pairPayload(bobIdentity, { name: 'Bob', role: 'runner' });
+  const aliceStoresBob = completePair(bobPayload, aliceIdentity);
+  const bobStoresAlice = completePair(alicePayload, bobIdentity);
+
+  const signed = sign('Meet me at six', bobStoresAlice.secret);
+  const verdict = await checkMessage(signed, [aliceStoresBob], null);
+
+  assert.deepEqual(verdict, { status: 'VERIFIED', mode: 'ink', signer: { name: 'Bob', role: 'runner' } });
+});
 
 test('phrases use the UTC hour and shared secret', () => {
   const start = new Date('2026-01-01T00:00Z');
@@ -50,12 +65,23 @@ test('verified stays offline; only names, roles and text reach analysis', async 
   await assert.rejects(checkMessage('hello', [friend], 'http://example.test'), /HTTPS/);
   assert.equal((await check(sign('hello', friend.secret))).status, 'VERIFIED');
   assert.equal(request.mock.callCount(), 0);
-  for (const [matched_contact, risk_score, status] of [['Jo', 0, 'IMPOSTOR'], [null, 50, 'SUSPICIOUS'], [null, 49, 'CLEAR']]) {
+  for (const [matched_contact, risk_score, status] of [
+    ['Jo', 0, 'IMPOSTOR'],
+    [{ name: 'Jo', role: 'sister' }, 0, 'IMPOSTOR'],
+    [null, 50, 'SUSPICIOUS'],
+    [null, 49, 'CLEAR'],
+  ] as const) {
     analysis = { matched_contact, risk_score, explanation: 'test' };
-    assert.equal((await check(sign('hello', other.secret))).status, status);
+    const verdict = await check(sign('hello', other.secret));
+    assert.equal(verdict.status, status);
+    if ('analysis' in verdict) {
+      assert.equal(verdict.analysis.matched_contact, matched_contact ? 'Jo' : null);
+    }
   }
   analysis = {};
   await assert.rejects(check('hello'), /Invalid analysis/);
-  analysis = { risk_score: 10, explanation: 'test', matched_contact: '  ' };
-  await assert.rejects(check('hello'), /Invalid analysis/);
+  for (const matched_contact of ['  ', { role: 'sister' }, { name: null }, []]) {
+    analysis = { risk_score: 10, explanation: 'test', matched_contact };
+    await assert.rejects(check('hello'), /Invalid analysis/);
+  }
 });
