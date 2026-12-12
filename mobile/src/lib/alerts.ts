@@ -1,4 +1,5 @@
 import * as Notifications from 'expo-notifications';
+import { AndroidImportance } from 'expo-notifications';
 import { Linking } from 'react-native';
 import { checkMessage } from './tradecraft';
 import { listContacts } from './vault';
@@ -13,7 +14,7 @@ Notifications.setNotificationHandler({
 
 function ensureChannel() {
   return Notifications.setNotificationChannelAsync(channelId, {
-    name: 'Identity alerts', importance: Notifications.AndroidImportance.HIGH,
+    name: 'Identity alerts', importance: AndroidImportance.HIGH,
   });
 }
 

@@ -1,55 +1,145 @@
+import * as Clipboard from 'expo-clipboard';
 import * as Haptics from 'expo-haptics';
 import { router } from 'expo-router';
 import { useState } from 'react';
 import { StyleSheet, View } from 'react-native';
+import QRCode from 'react-native-qrcode-svg';
 
 import { Screen } from '@/components/screen';
 import { Button, Chip, Input, Panel, T } from '@/components/ui';
 import { Colors, Spacing } from '@/constants/theme';
 import { useStore } from '@/lib/store';
+import { completePairing, createPairingPayload } from '@/lib/vault';
 
-/**
- * Brush pass. QR display/scanning and the real key exchange come from P1's
- * lib/tradecraft.ts (pairPayload / completePair). For now: manual fallback.
- */
+function message(error: unknown) {
+  return error instanceof Error ? error.message : 'Pairing failed. Check the code and try again.';
+}
+
 export default function PairScreen() {
-  const { addContact } = useStore();
-  const [mode, setMode] = useState<'show' | 'scan'>('show');
+  const { reloadContacts } = useStore();
+  const [mode, setMode] = useState<'show' | 'paste'>('show');
   const [name, setName] = useState('');
   const [role, setRole] = useState('');
-  const [code, setCode] = useState('');
+  const [payload, setPayload] = useState<string | null>(null);
+  const [theirCode, setTheirCode] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [copied, setCopied] = useState(false);
+  const [error, setError] = useState<string | null>(null);
 
-  function complete() {
-    addContact({ id: `c${Date.now()}`, name: name.trim(), role: role.trim(), pairedAt: new Date().toISOString() });
-    Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
-    router.back();
+  function switchMode(next: 'show' | 'paste') {
+    if (busy || next === mode) return;
+    setError(null);
+    setMode(next);
+  }
+
+  async function createCode() {
+    setBusy(true);
+    setError(null);
+    setCopied(false);
+    try {
+      setPayload(await createPairingPayload(name, role));
+    } catch (cause) {
+      setPayload(null);
+      setError(message(cause));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function copyCode() {
+    if (!payload) return;
+    setError(null);
+    try {
+      if (!await Clipboard.setStringAsync(payload)) throw new Error('Could not copy the code.');
+      setCopied(true);
+      Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+    } catch (cause) {
+      setCopied(false);
+      setError(message(cause));
+    }
+  }
+
+  async function complete() {
+    setBusy(true);
+    setError(null);
+    try {
+      await completePairing(theirCode.trim());
+      if (!await reloadContacts()) {
+        setError('Contact saved, but the vault could not be reloaded. Retry on Station.');
+        return;
+      }
+      Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+      router.back();
+    } catch (cause) {
+      setError(message(cause));
+    } finally {
+      setBusy(false);
+    }
   }
 
   return (
     <Screen title="BRUSH PASS" code="FILE 01 // PAIR A CONTACT" modal>
       <View style={styles.tabs}>
-        <Chip label="My code" selected={mode === 'show'} onPress={() => setMode('show')} />
-        <Chip label="Scan theirs" selected={mode === 'scan'} onPress={() => setMode('scan')} />
+        <Chip label="My code" selected={mode === 'show'} onPress={() => switchMode('show')} />
+        <Chip label="Their code" selected={mode === 'paste'} onPress={() => switchMode('paste')} />
       </View>
 
       {mode === 'show' ? (
-        <Panel label="Show this to your contact">
-          <View style={styles.qr}>
-            <T variant="label">QR code here</T>
-            <T variant="small">(waiting on pairPayload() from P1)</T>
-          </View>
-          <T variant="small">Meet in person. Each of you scans the other&apos;s code.</T>
+        <Panel label="Your pairing code">
+          <Input
+            value={name}
+            editable={!busy}
+            onChangeText={(value) => {
+              setName(value);
+              setPayload(null);
+              setCopied(false);
+            }}
+            placeholder="Your name (e.g. Margaret)"
+          />
+          <Input
+            value={role}
+            editable={!busy}
+            onChangeText={(value) => {
+              setRole(value);
+              setPayload(null);
+              setCopied(false);
+            }}
+            placeholder="Your role (e.g. Mum)"
+          />
+          <Button
+            title={payload ? 'Refresh code' : 'Create code'}
+            onPress={createCode}
+            loading={busy}
+            disabled={!name.trim() || !role.trim()}
+          />
+          {payload && (
+            <>
+              <View style={styles.qr}>
+                <QRCode value={payload} size={220} color={Colors.bg} backgroundColor={Colors.text} quietZone={8} />
+              </View>
+              <T variant="small">Exchange codes in person. Each of you must paste the other person’s code under Their code.</T>
+              <Button title={copied ? 'Copied' : 'Copy code'} variant="ghost" onPress={copyCode} />
+            </>
+          )}
         </Panel>
       ) : (
-        <Panel label="Their details">
-          <View style={styles.qr}>
-            <T variant="label">Camera here</T>
-            <T variant="small">(expo-camera + completePair())</T>
-          </View>
-          <Input value={code} onChangeText={setCode} placeholder="…or paste their pairing code" autoCapitalize="none" />
-          <Input value={name} onChangeText={setName} placeholder="Name (e.g. Jack)" />
-          <Input value={role} onChangeText={setRole} placeholder="Role (e.g. Son)" />
-          <Button title="Complete pairing" onPress={complete} disabled={!name.trim() || !role.trim()} />
+        <Panel label="Paste their code">
+          <Input
+            multiline
+            value={theirCode}
+            editable={!busy}
+            onChangeText={setTheirCode}
+            placeholder='{"v":1,"type":"tradecraft.pairing",…}'
+            autoCapitalize="none"
+            autoCorrect={false}
+          />
+          <Button title="Complete pairing" onPress={complete} loading={busy} disabled={!theirCode.trim()} />
+        </Panel>
+      )}
+
+      {error && (
+        <Panel label="Pairing failed" style={styles.error}>
+          <T variant="small" color={Colors.impostor}>{error}</T>
         </Panel>
       )}
     </Screen>
@@ -59,12 +149,9 @@ export default function PairScreen() {
 const styles = StyleSheet.create({
   tabs: { flexDirection: 'row', gap: Spacing.two },
   qr: {
-    aspectRatio: 1,
-    borderWidth: 1,
-    borderStyle: 'dashed',
-    borderColor: Colors.borderStrong,
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: Spacing.one,
+    alignSelf: 'center',
+    padding: Spacing.two,
+    backgroundColor: Colors.text,
   },
+  error: { borderColor: Colors.impostor },
 });

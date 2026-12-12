@@ -9,7 +9,7 @@ import { timeAgo } from '@/lib/format';
 import { useStore } from '@/lib/store';
 
 export default function StationScreen() {
-  const { contacts, verdicts } = useStore();
+  const { contacts, contactsError, reloadContacts, verdicts } = useStore();
 
   return (
     <Screen title="STATION" code="TRADECRAFT // HQ">
@@ -27,12 +27,19 @@ export default function StationScreen() {
       </View>
 
       <Panel label={`Trusted contacts (${contacts.length})`}>
+        {!contactsError && contacts.length === 0 && <T variant="small">Tap Pair to add your first trusted contact.</T>}
+        {contactsError && (
+          <>
+            <T variant="small" color={Colors.impostor}>{contactsError}</T>
+            <Button title="Retry" variant="ghost" onPress={reloadContacts} />
+          </>
+        )}
         {contacts.map((c, i) => (
           <View key={c.id}>
             {i > 0 && <Divider />}
             <Row
               title={c.name}
-              subtitle={`${c.role} · paired ${timeAgo(c.pairedAt)}`}
+              subtitle={c.role}
               right={<T variant="label" color={Colors.verified}>Paired</T>}
             />
           </View>

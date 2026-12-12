@@ -122,13 +122,20 @@ export type Analysis = {
   risk_score: number;
   explanation: string;
 };
+type BackendAnalysis = Omit<Analysis, 'matched_contact'> & {
+  matched_contact?: string | { name?: string | null; role?: string | null } | null;
+};
+
 export type Verdict =
-  | { status: 'VERIFIED'; signer: Contact; mode: Mode }
+  | { status: 'VERIFIED'; signer: Pick<Contact, 'name' | 'role'>; mode: Mode }
   | { status: 'IMPOSTOR' | 'SUSPICIOUS' | 'CLEAR'; analysis: Analysis };
 
 export async function checkMessage(text: string, contacts: readonly Contact[], api: string | null | undefined = process.env.EXPO_PUBLIC_API_URL): Promise<Verdict | { status: 'UNCHECKED' }> {
   const result = verify(text, contacts);
-  if (result.valid) return { status: 'VERIFIED', signer: result.signer, mode: result.mode };
+  if (result.valid) {
+    const { name, role } = result.signer;
+    return { status: 'VERIFIED', signer: { name, role }, mode: result.mode };
+  }
   if (!api) {
     const body = normalise(text).toLowerCase();
     const claims = body.matchAll(/(?:^|[\s\p{P}])(?:it's|it is|i am|i'm|this is) (?:me[, ]+)?(?:your )?/gu);
@@ -148,20 +155,24 @@ export async function checkMessage(text: string, contacts: readonly Contact[], a
   }
   if (new URL(api).protocol !== 'https:') throw new Error('Analysis requires HTTPS');
   const controller = new AbortController();
-  const timeout = setTimeout(() => controller.abort(), 10000);
+  const timeout = setTimeout(() => controller.abort(), 20000);
   try {
     const response = await fetch(`${api.replace(/\/$/, '')}/analyse`, {
       method: 'POST', headers: { 'Content-Type': 'application/json' }, signal: controller.signal,
       body: JSON.stringify({ text: stripSignature(text), contacts: contacts.map(({ name, role }) => ({ name, role })) }),
     });
     if (!response.ok) throw new Error('Analysis unavailable');
-    const analysis: Analysis = await response.json();
-    if (!Number.isFinite(analysis?.risk_score) || analysis.risk_score < 0 || analysis.risk_score > 100 || typeof analysis.explanation !== 'string'
-      || (analysis.matched_contact != null && (typeof analysis.matched_contact !== 'string' || !analysis.matched_contact.trim()))) {
+    const rawAnalysis: unknown = await response.json();
+    if (typeof rawAnalysis !== 'object' || rawAnalysis === null) throw new Error('Invalid analysis response');
+    const analysis = rawAnalysis as BackendAnalysis;
+    const matched = typeof analysis.matched_contact === 'object' ? analysis.matched_contact?.name ?? null : analysis.matched_contact;
+    if (!Number.isFinite(analysis.risk_score) || analysis.risk_score < 0 || analysis.risk_score > 100 || typeof analysis.explanation !== 'string'
+      || (analysis.matched_contact != null && (typeof matched !== 'string' || !matched.trim()))) {
       throw new Error('Invalid analysis response');
     }
-    const status = analysis.matched_contact ? 'IMPOSTOR' : analysis.risk_score >= 50 ? 'SUSPICIOUS' : 'CLEAR';
-    return { status, analysis };
+    const normalisedAnalysis: Analysis = { ...analysis, matched_contact: matched ?? null };
+    const status = matched ? 'IMPOSTOR' : analysis.risk_score >= 50 ? 'SUSPICIOUS' : 'CLEAR';
+    return { status, analysis: normalisedAnalysis };
   } finally {
     clearTimeout(timeout);
   }
